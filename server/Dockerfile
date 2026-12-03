@@ -12,7 +12,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json* ./
 # Install production dependencies only
-RUN npm ci --omit=dev --frozen-lockfile
+RUN npm install --omit=dev
 
 # ── Stage 2: Production image ─────────────────────────────────────
 FROM node:20-alpine AS production
