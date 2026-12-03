@@ -284,7 +284,7 @@ jobs:
       - name: 🧪 Run tests (pytest)
         run: |
           if [ -d "tests" ] && find tests -name "test_*.py" | grep -q .; then
-            pytest tests/ \
+            python -m pytest tests/ \
               --cov=app \
               --cov-report=term-missing \
               --cov-report=xml:coverage.xml \
