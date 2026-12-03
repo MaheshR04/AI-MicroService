@@ -103,7 +103,7 @@ export default function SupportChatDrawer() {
             <div className="flex items-center gap-2 text-[11px] text-neutral-400">
               <span className="text-emerald-400 font-medium">Online</span>
               <span>•</span>
-              <span>+91 {user.phone}</span>
+              <span>+91 {user?.phone || 'Guest'}</span>
             </div>
           </div>
         </div>
@@ -250,7 +250,7 @@ export default function SupportChatDrawer() {
                   <span className="text-[9px] text-blue-200 mt-1 block text-right">{msg.time}</span>
                 </div>
                 <div className="w-6 h-6 rounded-full bg-blue-700 text-white flex items-center justify-center text-[10px] font-bold">
-                  {user.name.charAt(0)}
+                  {user?.name?.charAt(0) || 'U'}
                 </div>
               </div>
             );

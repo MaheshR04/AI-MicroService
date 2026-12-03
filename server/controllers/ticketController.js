@@ -6,7 +6,11 @@ import ticketService from '../services/ticket.service.js';
  * @route GET /api/v1/tickets
  */
 export const getTickets = asyncHandler(async (req, res, next) => {
-  const tickets = await ticketService.getTickets();
+  const filter = {};
+  if (req.query.userId) {
+    filter.userId = req.query.userId;
+  }
+  const tickets = await ticketService.getTickets(filter);
   res.ok(tickets, "Tickets retrieved successfully");
 });
 

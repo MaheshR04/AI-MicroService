@@ -11,7 +11,17 @@ class MongoAuthRepository extends AuthRepository {
   }
 
   async register(userDetails = {}) {
-    const { name, email, password, role, company, title } = userDetails;
+    const {
+      name,
+      email,
+      password,
+      role,
+      company,
+      title,
+      phone,
+      serviceType,
+      plan
+    } = userDetails;
 
     if (!email || !password) {
       const err = new Error('Email and password are required.');
@@ -20,26 +30,51 @@ class MongoAuthRepository extends AuthRepository {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const existing = await this.store.collection.findOne({ email: cleanEmail });
+    const cleanPhone = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
+    const existing = await this.store.collection.findOne(
+      cleanPhone
+        ? { $or: [{ email: cleanEmail }, { phone: cleanPhone }] }
+        : { email: cleanEmail }
+    );
 
     if (existing) {
-      const err = new Error(`An account with email "${email}" already exists.`);
+      const err = new Error(
+        existing.email === cleanEmail
+          ? `An account with email "${email}" already exists.`
+          : `An account with mobile number "${cleanPhone}" already exists.`
+      );
       err.statusCode = 409;
       throw err;
     }
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password.trim(), salt);
-    const userRole = (role || 'agent').toLowerCase();
+    const userRole = (role || 'customer').toLowerCase();
+    const effectivePhone = cleanPhone || `${Math.floor(7000000000 + Math.random() * 2999999999)}`;
 
     const newUser = {
       userId: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      name: (name || 'Enterprise User').trim(),
+      name: (name || 'Jio User').trim(),
       email: cleanEmail,
+      phone: effectivePhone,
       passwordHash,
       role: userRole,
-      title: (title || (userRole === 'manager' ? 'Operations Manager' : 'Support Specialist')).trim(),
-      company: (company || 'Enterprise Client').trim(),
+      title: (title || (userRole === 'manager' ? 'Operations Manager' : userRole === 'agent' ? 'Support Specialist' : 'Jio Prime Member')).trim(),
+      company: (company || 'Reliance Jio / Netflix Bundle').trim(),
+      serviceType: (serviceType || 'Jio True 5G (Prepaid)').trim(),
+      plan: (plan || '₹349 Unlimited 5G Super Plan').trim(),
+      accountNumber: `JIO-${effectivePhone}`,
+      fiberId: `JIO-FBR-${effectivePhone.slice(-6)}`,
+      kycStatus: 'Verified (Biometric Aadhaar)',
+      puk1: String(Math.floor(10000000 + Math.random() * 89999999)),
+      puk2: String(Math.floor(10000000 + Math.random() * 89999999)),
+      balance: {
+        dailyRemaining: '1.68 GB / 2.0 GB',
+        unlimited5G: 'Active & Uncapped',
+        validityDays: '23 Days left',
+        smsRemaining: '98 / 100 SMS',
+        voice: 'Unlimited Local + STD'
+      },
       status: 'ACTIVE',
       createdAt: new Date().toISOString()
     };
@@ -62,26 +97,33 @@ class MongoAuthRepository extends AuthRepository {
   }
 
   async login(credentials = {}) {
-    const { email, password } = credentials;
+    const { email, phone, identifier, password } = credentials;
+    const rawId = (identifier || email || phone || '').trim();
 
-    if (!email || !password) {
-      const err = new Error('Email and password are required.');
+    if (!rawId || !password) {
+      const err = new Error('Email/Mobile and password are required.');
       err.statusCode = 400;
       throw err;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const user = await this.store.collection.findOne({ email: cleanEmail });
+    const cleanEmail = rawId.toLowerCase();
+    const cleanPhone = rawId.replace(/\D/g, '').slice(-10);
+
+    const query = rawId.includes('@')
+      ? { email: cleanEmail }
+      : { $or: [{ email: cleanEmail }, { phone: cleanPhone }] };
+
+    const user = await this.store.collection.findOne(query);
 
     if (!user) {
-      const err = new Error('Invalid email or password.');
+      const err = new Error('Invalid credentials. Please check your email/mobile and password.');
       err.statusCode = 401;
       throw err;
     }
 
     const isMatch = await bcrypt.compare(password.trim(), user.passwordHash || '');
     if (!isMatch) {
-      const err = new Error('Invalid email or password.');
+      const err = new Error('Invalid credentials. Please check your email/mobile and password.');
       err.statusCode = 401;
       throw err;
     }
@@ -99,6 +141,45 @@ class MongoAuthRepository extends AuthRepository {
       user: sanitized,
       token
     };
+  }
+
+  async getProfile(userId) {
+    const user = await this.store.collection.findOne({ userId }, { projection: { _id: 0, passwordHash: 0 } });
+    if (!user) {
+      const err = new Error('User not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+    return user;
+  }
+
+  async updateProfile(userId, updates = {}) {
+    const allowedFields = ['name', 'phone', 'serviceType', 'plan'];
+    const safeUpdates = {};
+    for (const key of allowedFields) {
+      if (updates[key] !== undefined && String(updates[key]).trim() !== '') {
+        safeUpdates[key] = String(updates[key]).trim();
+      }
+    }
+    if (safeUpdates.phone) {
+      const cleanPhone = safeUpdates.phone.replace(/\D/g, '').slice(-10);
+      safeUpdates.phone = cleanPhone;
+      safeUpdates.accountNumber = `JIO-${cleanPhone}`;
+    }
+    safeUpdates.updatedAt = new Date().toISOString();
+
+    const updated = await this.store.collection.findOneAndUpdate(
+      { userId },
+      { $set: safeUpdates },
+      { projection: { _id: 0, passwordHash: 0 }, returnDocument: 'after' }
+    );
+
+    if (!updated) {
+      const err = new Error('User not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+    return this.store.withoutMongoId(updated);
   }
 }
 

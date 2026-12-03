@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 export default function ShowDetailModal({ show, onClose }) {
-  const { setIsChatOpen, handleSelectQuery } = useNetflixSupport();
+  const { openSupportChat, handleSelectQuery, user } = useNetflixSupport();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isInList, setIsInList] = useState(false);
@@ -147,10 +147,12 @@ export default function ShowDetailModal({ show, onClose }) {
             <button
               onClick={() => {
                 onClose();
-                setIsChatOpen(true);
-                handleSelectQuery('jio_true_5g');
+                openSupportChat();
+                if (user) {
+                  handleSelectQuery('jio_true_5g');
+                }
               }}
-              className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs transition shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition shrink-0"
             >
               Diagnose 5G
             </button>

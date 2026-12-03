@@ -16,6 +16,20 @@ class AuthService {
   async register(userDetails) {
     return this.repository.register(userDetails);
   }
+
+  async getProfile(userId) {
+    if (typeof this.repository.getProfile === 'function') {
+      return this.repository.getProfile(userId);
+    }
+    return { userId };
+  }
+
+  async updateProfile(userId, updates) {
+    if (typeof this.repository.updateProfile === 'function') {
+      return this.repository.updateProfile(userId, updates);
+    }
+    return { userId, ...updates };
+  }
 }
 
 export default new AuthService();

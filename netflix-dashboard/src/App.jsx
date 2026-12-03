@@ -18,8 +18,8 @@ function NetflixDashboardContent() {
   const { selectedShow, setSelectedShow } = useNetflixSupport();
 
   return (
-    <div className="min-h-screen bg-[#141414] text-white flex flex-col font-sans selection:bg-red-600 selection:text-white">
-      {/* Top Navigation Bar matching user photo */}
+    <div className="min-h-screen bg-[#070a14] text-white flex flex-col font-sans selection:bg-blue-600 selection:text-white">
+      {/* Top Navigation Bar */}
       <NetflixNavbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -39,9 +39,9 @@ function NetflixDashboardContent() {
       {/* Cross-Microservice Platform Footer */}
       <footer className="mt-auto border-t border-white/10 bg-black/90 px-4 sm:px-8 py-3.5 flex flex-col sm:flex-row items-center justify-between text-xs text-neutral-400 gap-3">
         <div className="flex items-center space-x-2">
-          <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
+          <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
           <span className="font-semibold text-neutral-200">
-            Netflix Customer Portal & Support Hub
+            MyJio Customer Portal &amp; Netflix OTT Hub
           </span>
           <span className="text-neutral-500">• Port 5176</span>
         </div>

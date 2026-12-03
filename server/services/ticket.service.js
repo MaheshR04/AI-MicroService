@@ -1,6 +1,13 @@
 import repositoryFactory from '../repositories/repositoryFactory.js';
 import ApiError from '../utils/ApiError.js';
 
+const normalizePriority = (priority) => {
+  if (!priority) return 'Medium';
+  const lower = String(priority).trim().toLowerCase();
+  const map = { low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' };
+  return map[lower] || 'Medium';
+};
+
 class TicketService {
   constructor(ticketRepository = null) {
     this.ticketRepository = ticketRepository;
@@ -10,8 +17,8 @@ class TicketService {
     return this.ticketRepository || repositoryFactory.getTicketRepository();
   }
 
-  async getTickets() {
-    return this.repository.findAll();
+  async getTickets(filter = {}) {
+    return this.repository.findAll(filter);
   }
 
   async getTicketById(id) {
@@ -25,12 +32,23 @@ class TicketService {
   }
 
   async createTicket(payload) {
+    const now = new Date().toISOString();
     const newTicket = {
       id: `CX-${Math.floor(Math.random() * 9000) + 1000}`,
+      userId: payload.userId || null,
       customer: payload.customer || 'Unknown Customer',
+      phone: payload.phone || '',
+      email: payload.email || '',
       subject: payload.subject || 'Default Subject',
-      priority: payload.priority || 'Medium',
-      status: 'Open'
+      description: payload.description || '',
+      category: payload.category || 'General Support',
+      queryId: payload.queryId || null,
+      channel: payload.channel || 'web',
+      language: payload.language || 'en',
+      priority: normalizePriority(payload.priority),
+      status: payload.status || 'Open',
+      createdAt: now,
+      updatedAt: now
     };
 
     return this.repository.create(newTicket);

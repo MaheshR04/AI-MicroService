@@ -55,6 +55,12 @@ export default function SupportCallingModal() {
 
   const handleStartCall = () => {
     setCallStatus('dialing');
+    createSupportTicket(
+      '📞 Live Web Voice Call Session',
+      'Medium',
+      `User initiated browser voice call from MyJio portal (+91 ${user?.phone})`,
+      { channel: 'voice_call', category: 'Voice Support' }
+    );
     setTimeout(() => {
       setCallStatus('connected');
     }, 2000);
@@ -77,8 +83,9 @@ export default function SupportCallingModal() {
     e.preventDefault();
     await createSupportTicket(
       `📞 Customer Callback Requested (${callbackSlot})`,
-      'high',
-      `Customer requested immediate callback to +91 ${user.phone}`
+      'High',
+      `Customer requested immediate callback to +91 ${user?.phone}`,
+      { channel: 'callback', category: 'Callback Request' }
     );
     setCallbackSubmitted(true);
     setTimeout(() => {

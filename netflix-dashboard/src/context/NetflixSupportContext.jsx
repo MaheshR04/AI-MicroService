@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 const NetflixSupportContext = createContext(null);
+
+const API_BASE = '/api/v1';
 
 export const SUPPORTED_LANGUAGES = [
   { code: 'en', name: 'English', native: 'English', flag: '🇬🇧' },
@@ -25,42 +27,23 @@ export const QUICK_MENU_ITEMS = [
   { id: 'change_language', label: 'Change Chat Language', icon: 'Globe', desc: 'Switch conversation language' },
 ];
 
-const INITIAL_USER = {
-  name: 'Mahesh Rathod',
-  phone: '9876543210',
-  email: 'mahesh.rathod@example.com',
-  serviceType: 'Jio True 5G (Prepaid)',
-  plan: '₹349 Unlimited 5G Super Plan',
-  accountNumber: 'JIO-9876543210',
-  fiberId: 'JIO-FBR-884210',
-  registeredDate: '12 Jan 2023',
-  kycStatus: 'Verified (Biometric Aadhaar)',
-  puk1: '84920153',
-  puk2: '19047285',
-  balance: {
-    dailyRemaining: '1.68 GB / 2.0 GB',
-    unlimited5G: 'Active & Uncapped',
-    validityDays: '23 Days left (Expires 7 Dec)',
-    smsRemaining: '98 / 100 SMS',
-    voice: 'Unlimited Local + STD'
-  }
-};
-
 export function NetflixSupportProvider({ children }) {
-  // User profile
+  const [token, setToken] = useState(() => localStorage.getItem('myjio_auth_token') || null);
   const [user, setUser] = useState(() => {
     try {
-      const saved = localStorage.getItem('jio_netflix_user');
-      return saved ? JSON.parse(saved) : INITIAL_USER;
+      const saved = localStorage.getItem('myjio_auth_user');
+      return saved ? JSON.parse(saved) : null;
     } catch {
-      return INITIAL_USER;
+      return null;
     }
   });
+  const [authLoading, setAuthLoading] = useState(false);
 
   // UI Modals
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isCallingOpen, setIsCallingOpen] = useState(false);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register' | 'profile'
   const [selectedShow, setSelectedShow] = useState(null);
 
   // Selected language for chat (null forces the user to select language first)
@@ -75,29 +58,196 @@ export function NetflixSupportProvider({ children }) {
   const [messages, setMessages] = useState([]);
   const [isTyping, setIsTyping] = useState(false);
   const [tickets, setTickets] = useState([]);
+  const [ticketsLoading, setTicketsLoading] = useState(false);
 
-  // Save user changes
+  // Persist token & user
   useEffect(() => {
-    localStorage.setItem('jio_netflix_user', JSON.stringify(user));
+    if (token) {
+      localStorage.setItem('myjio_auth_token', token);
+    } else {
+      localStorage.removeItem('myjio_auth_token');
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (user) {
+      localStorage.setItem('myjio_auth_user', JSON.stringify(user));
+    } else {
+      localStorage.removeItem('myjio_auth_user');
+    }
   }, [user]);
 
-  // Save language changes
   useEffect(() => {
     if (chatLanguage) {
       localStorage.setItem('jio_chat_lang', chatLanguage);
     }
   }, [chatLanguage]);
 
+  // Fetch user's own persisted support tickets from MongoDB
+  const fetchUserTickets = useCallback(async (targetUserId) => {
+    const uid = targetUserId || user?.userId;
+    if (!uid) {
+      setTickets([]);
+      return;
+    }
+    setTicketsLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/tickets?userId=${encodeURIComponent(uid)}`);
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.data)) {
+        setTickets(data.data);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch user tickets:', err);
+    } finally {
+      setTicketsLoading(false);
+    }
+  }, [user?.userId]);
+
+  // Hydrate authenticated user from MongoDB on mount
+  useEffect(() => {
+    const hydrateSession = async () => {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          // Token invalid or expired
+          setToken(null);
+          setUser(null);
+          return;
+        }
+        const data = await res.json();
+        if (data?.data?.user) {
+          setUser(data.data.user);
+          fetchUserTickets(data.data.user.userId);
+        }
+      } catch (err) {
+        console.warn('Session hydration skipped:', err);
+      }
+    };
+    hydrateSession();
+  }, [token, fetchUserTickets]);
+
+  // Real Register API -> MongoDB
+  const registerUser = async (formData) => {
+    setAuthLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...formData,
+          role: 'customer'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Registration failed');
+      }
+      const { user: newUser, token: newToken } = data.data;
+      setToken(newToken);
+      setUser(newUser);
+      setMessages([]);
+      await fetchUserTickets(newUser.userId);
+      return { success: true, user: newUser };
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // Real Login API -> MongoDB
+  const loginUser = async (credentials) => {
+    setAuthLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(credentials)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Login failed');
+      }
+      const { user: loggedUser, token: newToken } = data.data;
+      setToken(newToken);
+      setUser(loggedUser);
+      setMessages([]);
+      await fetchUserTickets(loggedUser.userId);
+      return { success: true, user: loggedUser };
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // Real Profile Update API -> MongoDB
+  const updateUserProfile = async (updates) => {
+    if (!token) throw new Error('Please sign in first.');
+    setAuthLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/auth/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(updates)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Profile update failed');
+      }
+      setUser(data.data.user);
+      return { success: true, user: data.data.user };
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const logoutUser = () => {
+    setToken(null);
+    setUser(null);
+    setTickets([]);
+    setMessages([]);
+    setIsChatOpen(false);
+    setIsCallingOpen(false);
+  };
+
+  // Require login before opening support channels
+  const openSupportChat = () => {
+    if (!user) {
+      setAuthMode('login');
+      setIsRegisterOpen(true);
+      return;
+    }
+    setIsChatOpen(true);
+  };
+
+  const openSupportCalling = () => {
+    if (!user) {
+      setAuthMode('login');
+      setIsRegisterOpen(true);
+      return;
+    }
+    setIsCallingOpen(true);
+  };
+
+  const openAuthModal = (mode = 'login') => {
+    setAuthMode(mode);
+    setIsRegisterOpen(true);
+  };
+
   // When chat opens: if no language is selected, initialize with language prompt!
   useEffect(() => {
-    if (isChatOpen && messages.length === 0) {
+    if (isChatOpen && user && messages.length === 0) {
       if (!chatLanguage) {
         initLanguagePrompt();
       } else {
         initQuickMenu(chatLanguage);
       }
     }
-  }, [isChatOpen]);
+  }, [isChatOpen, user]);
 
   /**
    * Step 1: Prompt user to choose language
@@ -108,7 +258,7 @@ export function NetflixSupportProvider({ children }) {
         id: 'msg_welcome_lang',
         sender: 'system',
         type: 'language_prompt',
-        text: `Welcome to **Jio Care Support** on Netflix! 👋\n\nPlease select your preferred language to continue / जारी रखने के लिए कृपया अपनी पसंदीदा भाषा चुनें:`,
+        text: `Welcome to **JioCare Support**, ${user?.name || 'Customer'}! 👋\n\nPlease select your preferred language to continue / जारी रखने के लिए कृपया अपनी पसंदीदा भाषा चुनें:`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }
     ]);
@@ -121,7 +271,6 @@ export function NetflixSupportProvider({ children }) {
     setChatLanguage(langCode);
     const selectedObj = SUPPORTED_LANGUAGES.find(l => l.code === langCode) || SUPPORTED_LANGUAGES[0];
 
-    // User message showing choice
     const userMsg = {
       id: `msg_user_lang_${Date.now()}`,
       sender: 'user',
@@ -131,12 +280,11 @@ export function NetflixSupportProvider({ children }) {
 
     setMessages(prev => [...prev, userMsg]);
 
-    // Send Quick Menu in that language
     setIsTyping(true);
     setTimeout(() => {
       initQuickMenu(langCode);
       setIsTyping(false);
-    }, 400);
+    }, 350);
   };
 
   /**
@@ -144,7 +292,7 @@ export function NetflixSupportProvider({ children }) {
    */
   const initQuickMenu = (langCode) => {
     const greetings = {
-      en: `Great! Continuing in **English**. How can we help you today with your Jio & Netflix services?\n\nPlease choose an option from the **Quick Menu** below:`,
+      en: `Great! Continuing in **English**. How can we help you today with your MyJio & Netflix OTT services?\n\nPlease choose an option from the **Quick Menu** below:`,
       hi: `बहुत बढ़िया! **हिन्दी** में जारी रख रहे हैं। आज हम आपकी क्या सहायता कर सकते हैं?\n\nकृपया नीचे दिए गए **Quick Menu** में से विकल्प चुनें:`,
       mr: `उत्तम! **मराठी** मध्ये सुरू ठेवत आहोत. आज आम्ही तुम्हाला कशी मदत करू शकतो?\n\nकृपया खालील **Quick Menu** मधून एक पर्याय निवडा:`,
       gu: `સરસ! **ગુજરાતી**માં ચાલુ રાખી રહ્યા છીએ. આજે અમે તમને કેવી રીતે મદદ કરી શકીએ?\n\nકૃપા કરીને નીચેના **Quick Menu**માંથી વિકલ્પ પસંદ કરો:`,
@@ -169,7 +317,63 @@ export function NetflixSupportProvider({ children }) {
   };
 
   /**
-   * Trigger a Quick Menu Query
+   * Create and Dispatch Support Ticket/Task to Backend Server (MongoDB) with unique userId
+   */
+  const createSupportTicket = async (
+    subject,
+    priority = 'Medium',
+    details = '',
+    extra = {}
+  ) => {
+    if (!user?.userId) {
+      setAuthMode('login');
+      setIsRegisterOpen(true);
+      return { success: false, error: 'Authentication required' };
+    }
+
+    const safeSubject = subject && subject.length >= 5
+      ? subject
+      : `Support Request: ${subject || 'General Query'}`;
+
+    const payload = {
+      userId: user.userId,
+      customer: user.name,
+      phone: user.phone || '',
+      email: user.email || '',
+      subject: safeSubject,
+      priority: priority || 'Medium',
+      category: extra.category || 'JioCare Support',
+      queryId: extra.queryId || null,
+      channel: extra.channel || 'chat',
+      language: chatLanguage || 'en',
+      description: `User ID: ${user.userId} | Mobile: ${user.phone} | Plan: ${user.plan} | Details: ${details || 'Initiated via MyJio Support Hub'}`,
+      status: 'Open'
+    };
+
+    try {
+      const res = await fetch(`${API_BASE}/tickets`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to save support task');
+      }
+      const newTicket = data.data;
+      setTickets(prev => [newTicket, ...prev]);
+      return { success: true, ticket: newTicket };
+    } catch (err) {
+      console.error('Backend ticket dispatch error:', err);
+      return { success: false, error: err.message };
+    }
+  };
+
+  /**
+   * Trigger a Quick Menu Query & log it to MongoDB under user's unique userId
    */
   const handleSelectQuery = async (queryId) => {
     setActiveQuery(queryId);
@@ -178,7 +382,6 @@ export function NetflixSupportProvider({ children }) {
     const itemLabel = item ? item.label : queryId;
 
     if (queryId === 'change_language') {
-      // Re-trigger language prompt
       const userMsg = {
         id: `msg_user_${Date.now()}`,
         sender: 'user',
@@ -193,7 +396,6 @@ export function NetflixSupportProvider({ children }) {
       return;
     }
 
-    // 1. Post user message
     const userMsg = {
       id: `msg_user_${Date.now()}`,
       sender: 'user',
@@ -202,7 +404,14 @@ export function NetflixSupportProvider({ children }) {
     };
     setMessages(prev => [...prev, userMsg]);
 
-    // 2. Post AI response with rich query card
+    // Persist this support task in MongoDB with userId
+    createSupportTicket(
+      `Quick Menu: ${itemLabel}`,
+      queryId === 'sim_lost_puk' ? 'High' : 'Low',
+      `User selected Quick Menu option "${itemLabel}"`,
+      { category: itemLabel, queryId, channel: 'quick_menu' }
+    );
+
     setIsTyping(true);
     setTimeout(() => {
       const responseMsg = {
@@ -215,85 +424,72 @@ export function NetflixSupportProvider({ children }) {
       };
       setMessages(prev => [...prev, responseMsg]);
       setIsTyping(false);
-    }, 500);
+    }, 450);
   };
 
   /**
-   * Send custom user message
+   * Send custom user message & persist support task in MongoDB under user's unique userId
    */
   const sendMessage = async (text) => {
     if (!text.trim()) return;
+    const trimmed = text.trim();
 
     const userMsg = {
       id: `msg_user_${Date.now()}`,
       sender: 'user',
-      text: text.trim(),
+      text: trimmed,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
 
     setMessages(prev => [...prev, userMsg]);
     setIsTyping(true);
 
+    // Save custom chat query in MongoDB tied to unique userId
+    const ticketRes = await createSupportTicket(
+      `Chat Query: ${trimmed.slice(0, 60)}`,
+      'Medium',
+      trimmed,
+      { category: 'Chat Inquiry', channel: 'chat' }
+    );
+
+    const ticketRef = ticketRes?.ticket?.id ? ` (Ticket **#${ticketRes.ticket.id}** saved to your profile)` : '';
+
     setTimeout(() => {
       const aiReply = {
         id: `msg_ai_${Date.now()}`,
         sender: 'ai',
         type: 'text_reply',
-        text: `Thank you for your question regarding **"${text.trim()}"**.\n\nOur system has verified your registered Jio number (+91 ${user.phone}) and active plan (${user.plan}). You can also use the Quick Menu below for instant telemetry and automated actions.`,
+        text: `Thank you, **${user?.name || 'Customer'}**! Your query regarding **"${trimmed}"** has been logged${ticketRef}.\n\nVerified Account: **+91 ${user?.phone}** • User ID: \`${user?.userId}\`\nYou can also use the Quick Menu below for instant diagnostics.`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         showMenuAction: true
       };
       setMessages(prev => [...prev, aiReply]);
       setIsTyping(false);
-    }, 600);
-  };
-
-  /**
-   * Create and Dispatch Support Ticket to Backend Server (Port 5000)
-   */
-  const createSupportTicket = async (subject, priority = 'medium', details = '') => {
-    const payload = {
-      customer: user.name,
-      subject: subject || 'User Query from Netflix Portal',
-      priority: priority,
-      description: `Customer Mobile: ${user.phone} | Plan: ${user.plan} | Details: ${details || 'Assistance requested via web portal'}`,
-      status: 'open'
-    };
-
-    try {
-      const res = await fetch('http://localhost:5000/api/v1/tickets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      const newTicket = data.data || { id: `TCK-${Date.now().toString().slice(-4)}`, ...payload };
-      setTickets(prev => [newTicket, ...prev]);
-      return { success: true, ticket: newTicket };
-    } catch (err) {
-      console.warn('Backend ticket dispatch error:', err);
-      // Fallback local ticket
-      const fallbackTicket = {
-        id: `TCK-${Date.now().toString().slice(-4)}`,
-        ...payload,
-        createdAt: new Date().toISOString()
-      };
-      setTickets(prev => [fallbackTicket, ...prev]);
-      return { success: true, ticket: fallbackTicket };
-    }
+    }, 500);
   };
 
   return (
     <NetflixSupportContext.Provider
       value={{
+        token,
         user,
         setUser,
+        authLoading,
+        registerUser,
+        loginUser,
+        updateUserProfile,
+        logoutUser,
         isChatOpen,
         setIsChatOpen,
+        openSupportChat,
         isCallingOpen,
         setIsCallingOpen,
+        openSupportCalling,
         isRegisterOpen,
         setIsRegisterOpen,
+        authMode,
+        setAuthMode,
+        openAuthModal,
         selectedShow,
         setSelectedShow,
         chatLanguage,
@@ -307,6 +503,8 @@ export function NetflixSupportProvider({ children }) {
         sendMessage,
         createSupportTicket,
         tickets,
+        ticketsLoading,
+        fetchUserTickets,
         initQuickMenu,
         initLanguagePrompt
       }}
@@ -323,4 +521,3 @@ export function useNetflixSupport() {
   }
   return context;
 }
-

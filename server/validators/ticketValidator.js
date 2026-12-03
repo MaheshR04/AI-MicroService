@@ -22,7 +22,10 @@ export const validateTicket = [
 
   body('priority')
     .optional()
-    .isIn(priorities)
+    .custom((val) => {
+      const allowed = priorities.map((p) => p.toLowerCase());
+      return allowed.includes(String(val).trim().toLowerCase());
+    })
     .withMessage(`Priority must be one of: ${priorities.join(', ')}`),
 
   validateFields

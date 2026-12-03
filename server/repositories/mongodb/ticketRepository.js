@@ -7,8 +7,15 @@ class MongoTicketRepository extends TicketRepository {
     this.store = new MongoBaseRepository('tickets');
   }
 
-  async findAll() {
-    return this.store.collection.find({}, { projection: { _id: 0 } }).toArray();
+  async findAll(filter = {}) {
+    const query = {};
+    if (filter.userId) {
+      query.userId = filter.userId;
+    }
+    return this.store.collection
+      .find(query, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .toArray();
   }
 
   async findById(id) {

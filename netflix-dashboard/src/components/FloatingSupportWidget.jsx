@@ -3,7 +3,7 @@ import { useNetflixSupport } from '../context/NetflixSupportContext';
 import { Headphones, MessageSquare, PhoneCall, X, ChevronUp } from 'lucide-react';
 
 export default function FloatingSupportWidget() {
-  const { isChatOpen, setIsChatOpen, setIsCallingOpen } = useNetflixSupport();
+  const { isChatOpen, openSupportChat, openSupportCalling } = useNetflixSupport();
   const [isOpenMenu, setIsOpenMenu] = useState(false);
 
   // If chat drawer is already open, hide the floating pill
@@ -13,33 +13,33 @@ export default function FloatingSupportWidget() {
     <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end space-y-2">
       {/* Expanded Quick Choices */}
       {isOpenMenu && (
-        <div className="bg-neutral-950 border border-white/10 rounded-2xl shadow-2xl p-2.5 w-56 space-y-1.5 animate-fadeIn text-xs">
-          <div className="px-2 py-1 text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
-            Need Help?
+        <div className="bg-[#0f1322] border border-blue-500/20 rounded-2xl shadow-2xl p-2.5 w-56 space-y-1.5 text-xs">
+          <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+            JioCare Helpdesk
           </div>
 
           <button
             onClick={() => {
-              setIsChatOpen(true);
               setIsOpenMenu(false);
+              openSupportChat();
             }}
-            className="w-full p-2 rounded-xl bg-neutral-900 hover:bg-blue-600/20 text-neutral-200 hover:text-white border border-white/5 hover:border-blue-500/30 flex items-center gap-2.5 transition"
+            className="w-full p-2 rounded-xl bg-slate-900 hover:bg-blue-600/20 text-slate-200 hover:text-white border border-white/5 hover:border-blue-500/30 flex items-center gap-2.5 transition"
           >
             <div className="w-6 h-6 rounded-lg bg-blue-600/30 text-blue-400 flex items-center justify-center">
               <MessageSquare className="w-3.5 h-3.5" />
             </div>
             <div className="text-left">
               <div className="font-bold text-white text-xs">Chat Support</div>
-              <div className="text-[10px] text-neutral-400">Language & Quick Menu</div>
+              <div className="text-[10px] text-slate-400">Language & Quick Menu</div>
             </div>
           </button>
 
           <button
             onClick={() => {
-              setIsCallingOpen(true);
               setIsOpenMenu(false);
+              openSupportCalling();
             }}
-            className="w-full p-2 rounded-xl bg-neutral-900 hover:bg-emerald-600/20 text-neutral-200 hover:text-white border border-white/5 hover:border-emerald-500/30 flex items-center gap-2.5 transition"
+            className="w-full p-2 rounded-xl bg-slate-900 hover:bg-emerald-600/20 text-slate-200 hover:text-white border border-white/5 hover:border-emerald-500/30 flex items-center gap-2.5 transition"
           >
             <div className="w-6 h-6 rounded-lg bg-emerald-600/30 text-emerald-400 flex items-center justify-center">
               <PhoneCall className="w-3.5 h-3.5" />
