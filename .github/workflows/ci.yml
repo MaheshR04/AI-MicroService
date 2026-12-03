@@ -325,13 +325,14 @@ jobs:
             --name ci-ai-service \
             -p 8001:8000 \
             -e ENVIRONMENT=test \
+            -e STORAGE_BACKEND=memory \
             -e GROQ_API_KEY=test-key-placeholder \
             -e MONGODB_URI=mongodb://localhost:27017 \
             -e DATABASE_NAME=ci_test_db \
             -e JWT_SECRET_KEY=ci-test-secret-key-minimum-64-chars \
             cx-guardian-ai-service:ci-${{ github.sha }}
           sleep 12
-          curl -f http://localhost:8001/health || (docker logs ci-ai-service && exit 1)
+          curl -f http://localhost:8001/health/live || (docker logs ci-ai-service && exit 1)
           echo "✅ AI Service Docker image is healthy"
           docker stop ci-ai-service && docker rm ci-ai-service
 
