@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { generateSmartJioReply } from '../services/jioAiEngine';
 
 const NetflixSupportContext = createContext(null);
 
@@ -59,6 +60,15 @@ export function NetflixSupportProvider({ children }) {
   const [isTyping, setIsTyping] = useState(false);
   const [tickets, setTickets] = useState([]);
   const [ticketsLoading, setTicketsLoading] = useState(false);
+  const [sessionTicketId, setSessionTicketId] = useState(null);
+  const [selectedAnalysis, setSelectedAnalysis] = useState(null);
+  const [isAnalysisModalOpen, setIsAnalysisModalOpen] = useState(false);
+
+  const openAnalysisModal = (analysis) => {
+    if (!analysis) return;
+    setSelectedAnalysis(analysis);
+    setIsAnalysisModalOpen(true);
+  };
 
   // Persist token & user
   useEffect(() => {
@@ -142,7 +152,13 @@ export function NetflixSupportProvider({ children }) {
           role: 'customer'
         })
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error('Backend server (port 5000) returned an invalid response. Ensure `npm run dev:server` is running.');
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Registration failed');
       }
@@ -166,7 +182,13 @@ export function NetflixSupportProvider({ children }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(credentials)
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error('Backend server (port 5000) returned an invalid response. Ensure `npm run dev:server` is running.');
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Login failed');
       }
@@ -210,6 +232,7 @@ export function NetflixSupportProvider({ children }) {
     setUser(null);
     setTickets([]);
     setMessages([]);
+    setSessionTicketId(null);
     setIsChatOpen(false);
     setIsCallingOpen(false);
   };
@@ -346,6 +369,8 @@ export function NetflixSupportProvider({ children }) {
       queryId: extra.queryId || null,
       channel: extra.channel || 'chat',
       language: chatLanguage || 'en',
+      action: extra.action || 'Ticket Created',
+      messages: extra.messages || undefined,
       description: `User ID: ${user.userId} | Mobile: ${user.phone} | Plan: ${user.plan} | Details: ${details || 'Initiated via MyJio Support Hub'}`,
       status: 'Open'
     };
@@ -364,7 +389,10 @@ export function NetflixSupportProvider({ children }) {
         throw new Error(data.message || 'Failed to save support task');
       }
       const newTicket = data.data;
-      setTickets(prev => [newTicket, ...prev]);
+      setTickets(prev => {
+        const filtered = prev.filter(t => t.id !== newTicket.id && t.userId !== newTicket.userId);
+        return [newTicket, ...filtered];
+      });
       return { success: true, ticket: newTicket };
     } catch (err) {
       console.error('Backend ticket dispatch error:', err);
@@ -404,12 +432,22 @@ export function NetflixSupportProvider({ children }) {
     };
     setMessages(prev => [...prev, userMsg]);
 
-    // Persist this support task in MongoDB with userId
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    // Persist this support task in MongoDB under user's unified conversation
     createSupportTicket(
       `Quick Menu: ${itemLabel}`,
       queryId === 'sim_lost_puk' ? 'High' : 'Low',
       `User selected Quick Menu option "${itemLabel}"`,
-      { category: itemLabel, queryId, channel: 'quick_menu' }
+      {
+        category: itemLabel,
+        queryId,
+        channel: 'quick_menu',
+        action: `Quick Menu: ${itemLabel}`,
+        messages: [
+          { sender: 'customer', name: user?.name || 'Customer', text: `Selected Quick Menu: ${itemLabel}`, time: nowTime },
+          { sender: 'system', name: 'JioCare AI', text: `Displayed interactive ${itemLabel} diagnostic & telemetry card.`, time: nowTime }
+        ]
+      }
     );
 
     setIsTyping(true);
@@ -428,44 +466,71 @@ export function NetflixSupportProvider({ children }) {
   };
 
   /**
-   * Send custom user message & persist support task in MongoDB under user's unique userId
+   * Send custom user message -> smart AI analysis + reply -> persist full conversation to MongoDB
    */
   const sendMessage = async (text) => {
     if (!text.trim()) return;
     const trimmed = text.trim();
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     const userMsg = {
       id: `msg_user_${Date.now()}`,
       sender: 'user',
       text: trimmed,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      time: nowTime
     };
 
     setMessages(prev => [...prev, userMsg]);
     setIsTyping(true);
 
-    // Save custom chat query in MongoDB tied to unique userId
+    // 1. Generate smart, intent-aware AI reply
+    const aiResult = await generateSmartJioReply({
+      message: trimmed,
+      user,
+      language: chatLanguage || 'en',
+      conversationId: sessionTicketId ? `conv_${sessionTicketId}` : `conv_${user?.userId || 'guest'}`
+    });
+
+    const aiMsgTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const conversationEntries = [
+      { sender: 'customer', name: user?.name || 'Customer', text: trimmed, time: nowTime },
+      { sender: 'system', name: 'JioCare AI', text: aiResult.reply, intent: aiResult.intent, time: aiMsgTime }
+    ];
+
+    // 2. Append to user's single unified ticket in MongoDB (server merges by userId)
     const ticketRes = await createSupportTicket(
-      `Chat Query: ${trimmed.slice(0, 60)}`,
-      'Medium',
+      `${aiResult.category}: ${trimmed.slice(0, 60)}`,
+      aiResult.priority || 'Medium',
       trimmed,
-      { category: 'Chat Inquiry', channel: 'chat' }
+      {
+        category: aiResult.category,
+        queryId: aiResult.suggestedQueryId,
+        channel: 'chat',
+        action: `AI Responded: ${aiResult.intent}`,
+        messages: conversationEntries
+      }
     );
+    const activeTicketId = ticketRes?.ticket?.id || sessionTicketId;
+    if (activeTicketId && activeTicketId !== sessionTicketId) {
+      setSessionTicketId(activeTicketId);
+    }
 
-    const ticketRef = ticketRes?.ticket?.id ? ` (Ticket **#${ticketRes.ticket.id}** saved to your profile)` : '';
-
-    setTimeout(() => {
-      const aiReply = {
-        id: `msg_ai_${Date.now()}`,
-        sender: 'ai',
-        type: 'text_reply',
-        text: `Thank you, **${user?.name || 'Customer'}**! Your query regarding **"${trimmed}"** has been logged${ticketRef}.\n\nVerified Account: **+91 ${user?.phone}** • User ID: \`${user?.userId}\`\nYou can also use the Quick Menu below for instant diagnostics.`,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        showMenuAction: true
-      };
-      setMessages(prev => [...prev, aiReply]);
-      setIsTyping(false);
-    }, 500);
+    const aiReply = {
+      id: `msg_ai_${Date.now()}`,
+      sender: 'ai',
+      type: 'text_reply',
+      text: aiResult.reply,
+      intent: aiResult.intent,
+      model: aiResult.model || 'JioCare Semantic AI Engine',
+      latencyMs: aiResult.latencyMs || 24,
+      queryAnalysis: aiResult.queryAnalysis,
+      suggestedQueryId: aiResult.suggestedQueryId,
+      ticketId: activeTicketId,
+      time: aiMsgTime,
+      showMenuAction: true
+    };
+    setMessages(prev => [...prev, aiReply]);
+    setIsTyping(false);
   };
 
   return (
@@ -506,7 +571,11 @@ export function NetflixSupportProvider({ children }) {
         ticketsLoading,
         fetchUserTickets,
         initQuickMenu,
-        initLanguagePrompt
+        initLanguagePrompt,
+        selectedAnalysis,
+        isAnalysisModalOpen,
+        setIsAnalysisModalOpen,
+        openAnalysisModal
       }}
     >
       {children}

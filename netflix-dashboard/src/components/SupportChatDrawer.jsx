@@ -4,7 +4,6 @@ import QueryResultCard from './QueryResultCard';
 import {
   X,
   Send,
-  MessageSquare,
   Globe,
   Tag,
   PieChart,
@@ -14,15 +13,19 @@ import {
   ShieldAlert,
   Router,
   MoreHorizontal,
-  RotateCcw,
   Bot,
-  User,
   Sparkles,
   Phone,
-  HelpCircle,
   ChevronRight,
   Maximize2,
-  Minimize2
+  Minimize2,
+  Mic,
+  MicOff,
+  Volume2,
+  Copy,
+  Check,
+  ArrowUpRight,
+  BrainCircuit
 } from 'lucide-react';
 
 const ICON_MAP = {
@@ -35,6 +38,23 @@ const ICON_MAP = {
   Router: Router,
   MoreHorizontal: MoreHorizontal,
   Globe: Globe,
+};
+
+const formatMessageText = (text) => {
+  if (!text) return null;
+  const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={idx} className="font-bold text-white">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={idx} className="px-1.5 py-0.5 rounded bg-black/50 text-cyan-300 font-mono text-[11px]">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return <em key={idx} className="italic text-neutral-300">{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
 };
 
 export default function SupportChatDrawer() {
@@ -50,12 +70,19 @@ export default function SupportChatDrawer() {
     handleSelectLanguage,
     handleSelectQuery,
     initQuickMenu,
-    initLanguagePrompt
+    selectedAnalysis,
+    isAnalysisModalOpen,
+    setIsAnalysisModalOpen,
+    openAnalysisModal
   } = useNetflixSupport();
 
   const [inputVal, setInputVal] = useState('');
   const [isMaximized, setIsMaximized] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+  const [isListening, setIsListening] = useState(false);
+  const [speakingId, setSpeakingId] = useState(null);
   const messagesEndRef = useRef(null);
+  const recognitionRef = useRef(null);
 
   // Auto scroll to bottom
   useEffect(() => {
@@ -73,18 +100,70 @@ export default function SupportChatDrawer() {
     setInputVal('');
   };
 
+  const handleCopy = (id, text) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const handleSpeak = (id, text) => {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    if (speakingId === id) {
+      setSpeakingId(null);
+      return;
+    }
+    const cleanText = String(text).replace(/\*\*|`|\*/g, '');
+    const utter = new SpeechSynthesisUtterance(cleanText);
+    utter.onend = () => setSpeakingId(null);
+    setSpeakingId(id);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const toggleVoiceInput = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = chatLanguage === 'hi' ? 'hi-IN' : chatLanguage === 'kn' ? 'kn-IN' : 'en-IN';
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInputVal((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+      setIsListening(false);
+    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+    recognitionRef.current = recognition;
+    setIsListening(true);
+    recognition.start();
+  };
+
   const currentLangObj = SUPPORTED_LANGUAGES.find(l => l.code === chatLanguage);
 
   return (
     <div
-      className={`fixed z-50 transition-all duration-300 flex flex-col shadow-2xl bg-neutral-950 border border-white/10 ${
+      className={
         isMaximized
-          ? 'inset-4 sm:inset-8 rounded-2xl'
-          : 'bottom-4 right-4 sm:right-6 w-full max-w-[420px] sm:max-w-[460px] h-[640px] max-h-[92vh] rounded-2xl'
-      }`}
+          ? 'fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6'
+          : 'fixed bottom-4 right-4 left-4 sm:left-auto sm:right-6 sm:w-[440px] z-50'
+      }
     >
-      {/* Top Header */}
-      <div className="p-3.5 bg-gradient-to-r from-neutral-900 via-neutral-900 to-neutral-950 border-b border-white/10 flex items-center justify-between rounded-t-2xl">
+      <div
+        className={`flex flex-col shadow-2xl bg-neutral-950 border border-white/15 rounded-2xl overflow-hidden transition-all duration-200 ${
+          isMaximized
+            ? 'w-full max-w-5xl h-[88vh] max-h-[820px]'
+            : 'w-full h-[580px] max-h-[calc(100vh-5.5rem)]'
+        }`}
+      >
+        {/* Top Header */}
+        <div className="p-3.5 bg-gradient-to-r from-neutral-900 via-neutral-900 to-neutral-950 border-b border-white/10 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
           <div className="relative">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-700 to-cyan-500 flex items-center justify-center text-white shadow-lg shadow-blue-500/20">
@@ -153,7 +232,7 @@ export default function SupportChatDrawer() {
       </div>
 
       {/* Messages Feed */}
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5 bg-neutral-950/60 selection:bg-blue-600 selection:text-white">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3.5 bg-neutral-950/60 selection:bg-blue-600 selection:text-white">
         {messages.map((msg) => {
           // 1. Language Selection Prompt
           if (msg.type === 'language_prompt') {
@@ -164,7 +243,7 @@ export default function SupportChatDrawer() {
                     <Bot className="w-4 h-4" />
                   </div>
                   <div className="flex-1 bg-neutral-900 border border-white/10 p-3.5 rounded-2xl rounded-tl-sm text-xs text-neutral-200 shadow-md">
-                    <p className="whitespace-pre-line leading-relaxed">{msg.text}</p>
+                    <p className="whitespace-pre-line leading-relaxed">{formatMessageText(msg.text)}</p>
                   </div>
                 </div>
 
@@ -199,7 +278,7 @@ export default function SupportChatDrawer() {
                     <Bot className="w-4 h-4" />
                   </div>
                   <div className="flex-1 bg-neutral-900 border border-white/10 p-3.5 rounded-2xl rounded-tl-sm text-xs text-neutral-200 shadow-md">
-                    <p className="whitespace-pre-line leading-relaxed">{msg.text}</p>
+                    <p className="whitespace-pre-line leading-relaxed">{formatMessageText(msg.text)}</p>
                   </div>
                 </div>
 
@@ -266,23 +345,112 @@ export default function SupportChatDrawer() {
             );
           }
 
-          // 5. Normal AI Text Message
+          // 5. Rich AI Text Message (matching AI Copilot Photo 1 layout)
+          const qa = msg.queryAnalysis;
+          const sentimentColor =
+            qa?.sentiment === 'Positive'
+              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+              : qa?.sentiment === 'Negative'
+              ? 'bg-red-500/15 text-red-300 border-red-500/30'
+              : 'bg-slate-700/40 text-slate-300 border-slate-600/40';
+
           return (
             <div key={msg.id} className="flex items-start gap-2.5">
               <div className="w-7 h-7 rounded-lg bg-blue-600/30 text-blue-400 flex items-center justify-center shrink-0 text-xs font-bold mt-1">
                 <Bot className="w-4 h-4" />
               </div>
-              <div className="flex-1 bg-neutral-900 border border-white/10 p-3.5 rounded-2xl rounded-tl-sm text-xs text-neutral-200 shadow-md space-y-2">
-                <p className="whitespace-pre-line leading-relaxed">{msg.text}</p>
-                {msg.showMenuAction && (
-                  <button
-                    onClick={() => initQuickMenu(chatLanguage || 'en')}
-                    className="mt-1 px-3 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-[11px] font-semibold transition flex items-center gap-1.5"
-                  >
-                    <span>📋 Open Quick Menu</span>
-                  </button>
+              <div className="flex-1 space-y-1.5 min-w-0">
+                {/* Top Metadata Row */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="font-bold text-white">JioCare AI</span>
+                  <span className="text-neutral-500">• {msg.time}</span>
+                  {msg.model && (
+                    <span className="px-2 py-0.5 rounded bg-blue-600/15 text-blue-300 border border-blue-500/30 font-medium">
+                      {msg.model}
+                    </span>
+                  )}
+                  {msg.latencyMs && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">
+                      ⚡ {msg.latencyMs}ms
+                    </span>
+                  )}
+                </div>
+
+                {/* Main Bubble */}
+                <div className="bg-neutral-900 border border-white/10 p-3.5 rounded-2xl rounded-tl-sm text-xs text-neutral-200 shadow-md space-y-2.5">
+                  <p className="whitespace-pre-line leading-relaxed">{formatMessageText(msg.text)}</p>
+
+                  {(msg.showMenuAction || msg.suggestedQueryId) && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {msg.suggestedQueryId && (
+                        <button
+                          onClick={() => handleSelectQuery(msg.suggestedQueryId)}
+                          className="px-3 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition flex items-center gap-1.5"
+                        >
+                          <span>⚡ Run Diagnostic / Action Card</span>
+                        </button>
+                      )}
+                      {msg.showMenuAction && (
+                        <button
+                          onClick={() => initQuickMenu(chatLanguage || 'en')}
+                          className="px-3 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-[11px] font-semibold transition flex items-center gap-1.5"
+                        >
+                          <span>📋 Open Quick Menu</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Query Analysis Pill + Speak + Copy bar */}
+                  <div className="pt-2 border-t border-white/5 flex items-center justify-between gap-2">
+                    {qa ? (
+                      <button
+                        onClick={() => openAnalysisModal(qa)}
+                        className="px-2.5 py-1 rounded-lg bg-blue-950/60 hover:bg-blue-900/60 border border-blue-500/30 text-[11px] text-blue-300 font-semibold flex items-center gap-1.5 transition"
+                      >
+                        <Sparkles className="w-3 h-3 text-cyan-400" />
+                        <span>Query Analysis: {qa.intent}</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+
+                    <div className="flex items-center gap-1 text-neutral-400">
+                      <button
+                        onClick={() => handleSpeak(msg.id, msg.text)}
+                        title="Read reply aloud"
+                        className={`p-1.5 rounded-lg hover:bg-white/10 transition ${speakingId === msg.id ? 'text-cyan-400' : 'hover:text-white'}`}
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleCopy(msg.id, msg.text)}
+                        title="Copy reply"
+                        className="p-1.5 rounded-lg hover:bg-white/10 hover:text-white transition"
+                      >
+                        {copiedId === msg.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom Sentiment & Urgency Pills */}
+                {qa && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className={`px-2 py-0.5 rounded-full border font-semibold ${sentimentColor}`}>
+                      {qa.sentiment} ({Math.round((qa.sentimentScore || 0.75) * 100)}%)
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-neutral-900 border border-white/10 text-neutral-300 font-medium">
+                      Urgency: {qa.urgency}
+                    </span>
+                    {msg.ticketId && (
+                      <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-500/25 text-blue-300 font-mono">
+                        #{msg.ticketId}
+                      </span>
+                    )}
+                  </div>
                 )}
-                <span className="text-[9px] text-neutral-500 block pt-1">{msg.time}</span>
               </div>
             </div>
           );
@@ -319,29 +487,106 @@ export default function SupportChatDrawer() {
         </button>
       </div>
 
-      {/* Input Bar */}
-      <form onSubmit={handleSubmit} className="p-3 bg-neutral-900 border-t border-white/10 rounded-b-2xl flex items-center gap-2">
-        <input
-          type="text"
-          value={inputVal}
-          onChange={(e) => setInputVal(e.target.value)}
-          placeholder={
-            chatLanguage === 'hi'
-              ? 'अपना सवाल यहाँ टाइप करें...'
-              : chatLanguage === 'mr'
-              ? 'तुमचा प्रश्न येथे टाइप करा...'
-              : 'Ask a query or type custom question...'
-          }
-          className="flex-1 bg-neutral-950 border border-white/10 focus:border-blue-500 rounded-xl px-3.5 py-2 text-xs text-white placeholder-neutral-500 outline-none transition"
-        />
-        <button
-          type="submit"
-          disabled={!inputVal.trim()}
-          className="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white flex items-center justify-center transition shrink-0"
-        >
-          <Send className="w-4 h-4" />
-        </button>
+      {/* Input Bar with Voice Microphone */}
+      <form onSubmit={handleSubmit} className="p-3 bg-neutral-900 border-t border-white/10 rounded-b-2xl space-y-1.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleVoiceInput}
+            title="Voice Input"
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center transition shrink-0 ${
+              isListening
+                ? 'bg-red-600/20 border-red-500 text-red-400 animate-pulse'
+                : 'bg-neutral-950 border-white/10 text-neutral-400 hover:text-white'
+            }`}
+          >
+            {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+          <input
+            type="text"
+            value={inputVal}
+            onChange={(e) => setInputVal(e.target.value)}
+            placeholder={
+              chatLanguage === 'hi'
+                ? 'अपना सवाल यहाँ टाइप करें...'
+                : chatLanguage === 'mr'
+                ? 'तुमचा प्रश्न येथे टाइप करा...'
+                : 'Describe your issue, ask about 5G, plans, fiber, or OTT...'
+            }
+            className="flex-1 bg-neutral-950 border border-white/10 focus:border-blue-500 rounded-xl px-3.5 py-2 text-xs text-white placeholder-neutral-500 outline-none transition"
+          />
+          <button
+            type="submit"
+            disabled={!inputVal.trim()}
+            className="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white flex items-center justify-center transition shrink-0"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex items-center justify-between text-[10px] text-neutral-500 px-1">
+          <span>Natural Query Understanding &amp; Intent Classifier Enabled</span>
+          <span>Press Enter to send</span>
+        </div>
       </form>
+
+      {/* Query Analysis Modal */}
+      {isAnalysisModalOpen && selectedAnalysis && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-neutral-950 border border-blue-500/30 rounded-2xl shadow-2xl overflow-hidden text-xs">
+            <div className="p-4 bg-neutral-900 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BrainCircuit className="w-4 h-4 text-cyan-400" />
+                <span className="font-bold text-white text-sm">AI Query Analysis Breakdown</span>
+              </div>
+              <button
+                onClick={() => setIsAnalysisModalOpen(false)}
+                className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-neutral-900 border border-white/5">
+                  <span className="text-[10px] text-neutral-400 block">Detected Intent</span>
+                  <span className="font-bold text-white">{selectedAnalysis.intent}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-neutral-900 border border-white/5">
+                  <span className="text-[10px] text-neutral-400 block">Category &amp; Confidence</span>
+                  <span className="font-bold text-cyan-300">{selectedAnalysis.category} ({selectedAnalysis.confidence}%)</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-neutral-900 border border-white/5">
+                  <span className="text-[10px] text-neutral-400 block">Sentiment</span>
+                  <span className="font-bold text-emerald-300">
+                    {selectedAnalysis.sentiment} ({Math.round((selectedAnalysis.sentimentScore || 0.75) * 100)}%)
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-neutral-900 border border-white/5">
+                  <span className="text-[10px] text-neutral-400 block">Urgency &amp; SLA</span>
+                  <span className="font-bold text-amber-300">{selectedAnalysis.urgency} ({selectedAnalysis.slaMinutes}m)</span>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-neutral-900 border border-white/5 space-y-1">
+                <span className="text-[10px] text-neutral-400 uppercase font-bold">Recommended Action</span>
+                <p className="text-neutral-200">{selectedAnalysis.recommendedAction}</p>
+              </div>
+
+              {Array.isArray(selectedAnalysis.reasoningSteps) && (
+                <div className="p-3 rounded-xl bg-neutral-900 border border-white/5 space-y-1.5">
+                  <span className="text-[10px] text-neutral-400 uppercase font-bold">AI Reasoning Steps</span>
+                  <ul className="space-y-1 text-neutral-300 list-disc list-inside">
+                    {selectedAnalysis.reasoningSteps.map((step, i) => (
+                      <li key={i}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      </div>
     </div>
   );
 }

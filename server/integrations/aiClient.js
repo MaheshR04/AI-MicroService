@@ -1,5 +1,22 @@
 import axios from 'axios';
+import jwt from 'jsonwebtoken';
 import { PYTHON_AI_URL, AI_TIMEOUT, MAX_RETRIES, logger } from '../config/index.js';
+
+const AI_SERVICE_JWT_SECRET =
+  process.env.JWT_SECRET_KEY ||
+  'dev_secret_key_32_characters_long_minimum_guardian_cx';
+
+const createServiceToken = (customerId = 'express_gateway') =>
+  jwt.sign(
+    {
+      sub: String(customerId),
+      type: 'access',
+      role: 'USER',
+      email: `${customerId}@enterprise-cx.ai`
+    },
+    AI_SERVICE_JWT_SECRET,
+    { expiresIn: '5m' }
+  );
 
 /**
  * Reusable Axios Client Instance for Python FastAPI AI Microservice.
@@ -20,6 +37,10 @@ export const aiAxiosInstance = axios.create({
 aiAxiosInstance.interceptors.request.use(
   (config) => {
     config.metadata = { startTime: Date.now() };
+    if (!config.headers.Authorization) {
+      const customerId = config.data?.customer_id || config.data?.customerId || 'express_gateway';
+      config.headers.Authorization = `Bearer ${createServiceToken(customerId)}`;
+    }
     const logMsg = `[Outgoing Request to FastAPI] ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`;
     if (logger && logger.info) {
       logger.info(logMsg);

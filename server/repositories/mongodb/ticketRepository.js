@@ -23,6 +23,15 @@ class MongoTicketRepository extends TicketRepository {
     return ticket || null;
   }
 
+  async findByUserId(userId) {
+    if (!userId) return null;
+    const ticket = await this.store.collection.findOne(
+      { userId },
+      { projection: { _id: 0 }, sort: { createdAt: 1 } }
+    );
+    return ticket || null;
+  }
+
   async create(ticket) {
     await this.store.collection.insertOne({ ...ticket });
     return { ...ticket };

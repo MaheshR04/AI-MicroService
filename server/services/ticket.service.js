@@ -33,6 +33,42 @@ class TicketService {
 
   async createTicket(payload) {
     const now = new Date().toISOString();
+    const incomingMessages = Array.isArray(payload.messages) && payload.messages.length > 0
+      ? payload.messages
+      : [
+          {
+            sender: 'customer',
+            name: payload.customer || 'Customer',
+            text: payload.description || payload.subject || 'Support request submitted.',
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }
+        ];
+
+    // Keep ONE unified conversation ticket per individual userId
+    if (payload.userId && typeof this.repository.findByUserId === 'function') {
+      const existing = await this.repository.findByUserId(payload.userId);
+      if (existing) {
+        const mergedMessages = [...(existing.messages || []), ...incomingMessages];
+        const updates = {
+          customer: payload.customer || existing.customer,
+          phone: payload.phone || existing.phone,
+          email: payload.email || existing.email,
+          subject: payload.subject || existing.subject,
+          description: payload.description || existing.description,
+          category: payload.category || existing.category,
+          queryId: payload.queryId || existing.queryId,
+          channel: payload.channel || existing.channel,
+          language: payload.language || existing.language,
+          action: payload.action || `New activity: ${payload.subject || 'Query'}`,
+          priority: normalizePriority(payload.priority || existing.priority),
+          status: existing.status === 'Solved' ? 'Open' : (existing.status || 'Open'),
+          messages: mergedMessages,
+          updatedAt: now
+        };
+        return this.repository.updateById(existing.id, updates);
+      }
+    }
+
     const newTicket = {
       id: `CX-${Math.floor(Math.random() * 9000) + 1000}`,
       userId: payload.userId || null,
@@ -45,6 +81,8 @@ class TicketService {
       queryId: payload.queryId || null,
       channel: payload.channel || 'web',
       language: payload.language || 'en',
+      action: payload.action || 'Ticket Created',
+      messages: incomingMessages,
       priority: normalizePriority(payload.priority),
       status: payload.status || 'Open',
       createdAt: now,

@@ -66,8 +66,8 @@ export function TicketProvider({ children }) {
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const refreshTickets = useCallback(async () => {
-    setLoading(true);
+  const refreshTickets = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const response = await fetch(`${API_URL}/api/v1/tickets`);
       const json = await response.json();
@@ -77,12 +77,16 @@ export function TicketProvider({ children }) {
     } catch (err) {
       console.error('[Tickets] Failed to fetch tickets from MongoDB:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     refreshTickets();
+    const interval = setInterval(() => {
+      refreshTickets(true);
+    }, 8000);
+    return () => clearInterval(interval);
   }, [refreshTickets]);
 
   const persistTicketUpdate = async (ticketId, updates) => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { ChatProvider } from './context/ChatContext.jsx';
 import ChatHeader from './components/ChatHeader.jsx';
 import ChatInterface from './components/ChatInterface.jsx';
+import LiveSessionsSidebar from './components/LiveSessionsSidebar.jsx';
 import QueryAnalysisModal from './components/QueryAnalysisModal.jsx';
 import ApiSettingsModal from './components/ApiSettingsModal.jsx';
 import { ExternalLink, ShieldCheck, Users, LayoutDashboard, Cpu } from 'lucide-react';
@@ -13,8 +14,9 @@ function AppContent() {
       {/* Top Header */}
       <ChatHeader />
 
-      {/* Main Chat Interface */}
+      {/* Main Chat Interface + Live User Sessions */}
       <main className="flex-1 flex overflow-hidden relative">
+        <LiveSessionsSidebar />
         <ChatInterface />
       </main>
 
