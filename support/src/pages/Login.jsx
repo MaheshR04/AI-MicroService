@@ -1,18 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { 
-  ShieldCheck, 
-  ArrowRight, 
-  Eye, 
-  EyeOff, 
-  Lock, 
-  Mail, 
+import {
+  ShieldCheck,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
   Headphones,
   AlertCircle,
-  KeyRound,
-  UserPlus,
-  Zap,
-  Inbox
+  Database
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -27,42 +24,18 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const handleFillDemo = () => {
-    setEmail('agent@company.com');
-    setPassword('password123');
-    setErrorMessage('');
-  };
-
   const handleLogin = async (e) => {
-    if (e) e.preventDefault();
+    e.preventDefault();
     setErrorMessage('');
     setIsLoading(true);
 
     try {
-      // Validate credentials strictly as Customer Support Agent
-      await login(email, password, 'agent');
-      
-      // Determine destination: strictly to /agent-dashboard
+      await login(email, password);
       const fromPath = location.state?.from?.pathname;
-      const targetRoute = (fromPath && fromPath !== '/dashboard') ? fromPath : '/agent-dashboard';
+      const targetRoute = fromPath && fromPath !== '/dashboard' ? fromPath : '/agent-dashboard';
       navigate(targetRoute, { replace: true });
     } catch (err) {
-      setErrorMessage(err.message || 'Authentication failed. Please verify agent credentials.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleQuickDemoLogin = async () => {
-    setEmail('agent@company.com');
-    setPassword('password123');
-    setErrorMessage('');
-    setIsLoading(true);
-    try {
-      await login('agent@company.com', 'password123', 'agent');
-      navigate('/agent-dashboard', { replace: true });
-    } catch (err) {
-      setErrorMessage(err.message || 'Authentication failed.');
+      setErrorMessage(err.message || 'Authentication failed. Please verify your credentials.');
     } finally {
       setIsLoading(false);
     }
@@ -70,14 +43,11 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex overflow-hidden font-sans">
-      
       {/* LEFT COLUMN: BRAND VISUAL PANEL */}
       <div className="hidden lg:flex lg:w-1/2 bg-[#1E293B] text-slate-300 flex-col justify-between p-12 relative overflow-hidden">
-        
-        {/* Background glow effects */}
         <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-blue-500/10 rounded-full blur-[120px] -mr-40 -mt-40"></div>
         <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-indigo-500/5 rounded-full blur-[120px] -ml-40 -mb-40"></div>
-        
+
         <div className="z-10 flex items-center gap-3">
           <div className="bg-primary flex items-center justify-center p-2.5 rounded-xl text-white shadow-lg shadow-blue-500/20">
             <ShieldCheck className="w-6 h-6" />
@@ -98,53 +68,51 @@ export default function Login() {
               Frontline Resolver Portal
             </span>
             <h2 className="text-3xl font-extrabold text-white leading-tight mt-3 mb-2 tracking-tight">
-              Customer Support Triage & Resolver Workspace.
+              Customer Support Triage &amp; Resolver Workspace.
             </h2>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Resolve live customer inquiries, triage priority tickets, compose AI-assisted answers, and manage incident escalations in real-time.
+              Resolve live customer inquiries, triage priority tickets, and manage incident escalations synced directly from MongoDB.
             </p>
           </div>
 
-          {/* Agent active profile badge */}
           <div className="bg-slate-900/80 border border-blue-900/40 rounded-2xl p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Default Support Agent</span>
-              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-blue-950/80 text-blue-300 border-blue-800/60">
-                🎧 Alex Morgan
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5 text-emerald-400" /> Database Security
+              </span>
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-emerald-950/80 text-emerald-300 border-emerald-800/60">
+                MongoDB + JWT
               </span>
             </div>
             <p className="text-xs text-slate-300 font-medium">
-              Tier-2 Support Specialist • Enterprise AI Corp
+              All support agent sessions and customer ticket resolutions are persisted in MongoDB.
             </p>
           </div>
         </div>
 
         <div className="z-10 flex justify-between items-center text-[10px] text-slate-500 font-semibold tracking-wider uppercase border-t border-slate-800 pt-6">
           <span>Frontline Agent Gateway</span>
-          <span>Authentication Portal v2.2</span>
+          <span>Live Auth Enabled</span>
         </div>
-
       </div>
 
-      {/* RIGHT COLUMN: AGENT LOGIN FORM (NO MANAGER OPTIONS) */}
+      {/* RIGHT COLUMN: AGENT LOGIN FORM */}
       <div className="w-full lg:w-1/2 flex flex-col justify-center px-6 sm:px-12 lg:px-16 bg-white dark:bg-slate-900 py-10 overflow-y-auto">
         <div className="max-w-md w-full mx-auto space-y-6">
-          
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-300 rounded-full text-[10px] font-bold mb-3 uppercase tracking-wider">
-              🎧 Customer Support Desk
+              Customer Support Desk
             </div>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
               Sign In to Support Desk
             </h1>
             <p className="text-[11px] text-slate-400 mt-1 font-medium">
-              Enter your verified support specialist credentials to access ticket triage.
+              Enter your registered support specialist credentials to access ticket triage.
             </p>
           </div>
 
-          {/* ERROR NOTIFICATION BANNER */}
           {errorMessage && (
-            <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl text-xs text-red-700 dark:text-red-300 flex items-start gap-2 animate-fade-in">
+            <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
               <div className="flex-1">
                 <span className="font-bold block">Authentication Failed</span>
@@ -153,21 +121,7 @@ export default function Login() {
             </div>
           )}
 
-          {/* QUICK DEMO ONE-CLICK LOGIN BUTTON */}
-          <button
-            type="button"
-            onClick={handleQuickDemoLogin}
-            disabled={isLoading}
-            className="w-full py-2.5 px-4 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
-          >
-            <Zap className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            <span>Instant Demo Sign In as Alex Morgan (Support Agent)</span>
-          </button>
-
-          {/* LOGIN FORM */}
           <form onSubmit={handleLogin} className="space-y-4">
-            
-            {/* EMAIL */}
             <div className="space-y-1.5">
               <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
                 Support Agent Email Address
@@ -185,20 +139,10 @@ export default function Login() {
               </div>
             </div>
 
-            {/* PASSWORD */}
             <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
-                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={handleFillDemo}
-                  className="text-[10px] text-primary hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <KeyRound className="w-3 h-3" /> Autofill Demo Pass
-                </button>
-              </div>
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+                Password
+              </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
@@ -219,7 +163,6 @@ export default function Login() {
               </div>
             </div>
 
-            {/* SUBMIT BUTTON */}
             <button
               type="submit"
               disabled={isLoading}
@@ -238,22 +181,18 @@ export default function Login() {
                 </>
               )}
             </button>
-
           </form>
 
-          {/* REGISTER LINK */}
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Need a new support agent account?{' '}
               <Link to="/register" className="text-primary font-bold hover:underline">
-                Register Account
+                Register Support Account
               </Link>
             </p>
           </div>
-
         </div>
       </div>
-
     </div>
   );
 }

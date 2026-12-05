@@ -23,9 +23,9 @@ export default function SettingsPage() {
   const [saveToast, setSaveToast] = useState('');
 
   // Editable profile state
-  const [name, setName] = useState(user?.name || 'Sarah Jenkins');
-  const [company, setCompany] = useState(user?.company || 'Enterprise AI Corp');
-  const [email, setEmail] = useState(user?.email || 'manager@company.com');
+  const [name, setName] = useState(user?.name || '');
+  const [company, setCompany] = useState(user?.company || '');
+  const [email, setEmail] = useState(user?.email || '');
 
   const [integrations, setIntegrations] = useState([
     { id: 1, name: 'Salesforce CRM', desc: 'Sync customer records, account tier flags, and contact hierarchies for LLM prompt context.', category: 'CRM', connected: true, status: 'Active Sync' },

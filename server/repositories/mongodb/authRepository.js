@@ -154,7 +154,7 @@ class MongoAuthRepository extends AuthRepository {
   }
 
   async updateProfile(userId, updates = {}) {
-    const allowedFields = ['name', 'phone', 'serviceType', 'plan'];
+    const allowedFields = ['name', 'phone', 'serviceType', 'plan', 'company', 'title'];
     const safeUpdates = {};
     for (const key of allowedFields) {
       if (updates[key] !== undefined && String(updates[key]).trim() !== '') {

@@ -78,7 +78,7 @@ export default function SupportAgentDashboard() {
     e?.preventDefault();
     if (!replyText.trim() || !activeTicket.id) return;
 
-    const agentName = user?.name || 'Alex Morgan (Support Agent)';
+    const agentName = user?.name || 'Support Agent';
     addReply(activeTicket.id, replyText, agentName);
     setReplyText('');
     showNotification(`Reply sent to ${activeTicket.customer}. Synced with Manager dashboard!`);
@@ -87,7 +87,7 @@ export default function SupportAgentDashboard() {
   // Solve & Close Ticket action
   const handleSolveTicket = () => {
     if (!activeTicket.id) return;
-    const agentName = user?.name || 'Alex Morgan (Support Agent)';
+    const agentName = user?.name || 'Support Agent';
     solveTicket(activeTicket.id, agentName);
     showNotification(`Ticket ${activeTicket.id} marked as Solved and synced with Manager Dashboard!`);
   };
@@ -95,7 +95,7 @@ export default function SupportAgentDashboard() {
   // Escalate Ticket action
   const handleEscalateTicket = () => {
     if (!activeTicket.id) return;
-    const agentName = user?.name || 'Alex Morgan (Support Agent)';
+    const agentName = user?.name || 'Support Agent';
     escalateTicket(activeTicket.id, agentName);
     showNotification(`Ticket ${activeTicket.id} escalated to Manager Console in real-time!`);
   };
@@ -138,7 +138,7 @@ export default function SupportAgentDashboard() {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{user?.name || 'Alex Morgan'}</h3>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{user?.name || 'Support Agent'}</h3>
               <span className="text-[9px] bg-blue-50 dark:bg-blue-950/60 text-primary border border-blue-200 dark:border-blue-800 font-bold px-1.5 py-0.2 rounded">
                 Tier-2
               </span>

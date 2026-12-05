@@ -1,253 +1,179 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 const TicketContext = createContext(null);
 
-const INITIAL_TICKETS = [
-  {
-    id: 'CX-4910',
-    customer: 'Jessica Chen',
-    company: 'Zoom Inc.',
-    email: 'jessica.c@zoom.us',
-    tier: 'Enterprise Gold',
-    subject: 'Double billing invoice refund request for Annual Plan',
-    description: 'We were billed twice on invoice #INV-9102 for $1,499.00 on Aug 28th. Our finance team needs immediate credit note and refund.',
-    category: 'Billing',
-    priority: 'Critical',
-    status: 'Escalated',
-    sentiment: 'Negative',
-    assignedTo: 'Alex Morgan (Support Agent)',
-    time: '5m ago',
-    slaRemaining: '25m',
-    slaStatus: 'warning',
-    channel: 'Chat',
-    action: 'Escalated: Refund Limit Exceeded ($1,499.00)',
-    messages: [
-      { sender: 'customer', name: 'Jessica Chen', text: 'Hello, invoice #INV-9102 was charged twice to our corporate card. Can you process the duplicate refund immediately?', time: '12m ago' },
-      { sender: 'system', name: 'AI Support', text: 'AI Support evaluated transaction. Amount exceeds standard autonomous refund threshold ($500 limit). Ticket escalated to Human Support Agent tier.', time: '10m ago' },
-      { sender: 'customer', name: 'Jessica Chen', text: 'Please expedite, our CFO is waiting on the credit receipt.', time: '5m ago' }
-    ],
-    internalNotes: ['Refund batch verified in Stripe dashboard. Escalated to Manager for threshold override.']
-  },
-  {
-    id: 'CX-4911',
-    customer: 'David Miller',
-    company: 'Stripe API Partner',
-    email: 'dmiller@stripe-partner.io',
-    tier: 'Platinum SLA',
-    subject: 'Webhook endpoint returning 500 internal server error',
-    description: 'Our webhook listener is rejecting incoming events with signature verification mismatch after the latest SDK upgrade.',
-    category: 'Technical',
-    priority: 'Normal',
-    status: 'In Progress',
-    sentiment: 'Neutral',
-    assignedTo: 'Alex Morgan (Support Agent)',
-    time: '18m ago',
-    slaRemaining: '1h 42m',
-    slaStatus: 'good',
-    channel: 'Voice',
-    action: 'Webhook Verification Trace Active',
-    messages: [
-      { sender: 'customer', name: 'David Miller', text: 'We upgraded to webhook SDK v2.4 and event signatures are failing verification. Is there a new public signing key?', time: '20m ago' },
-      { sender: 'agent', name: 'Alex Morgan', text: 'Hi David, checking our webhook key rotation registry right now. One moment.', time: '14m ago' }
-    ],
-    internalNotes: ['Public key rotation occurred yesterday at 00:00 UTC. Need to supply updated certificate endpoint.']
-  },
-  {
-    id: 'CX-4913',
-    customer: 'Marcus Vance',
-    company: 'Datadog Inc.',
-    email: 'm.vance@datadoghq.com',
-    tier: 'Enterprise Gold',
-    subject: 'SSO SAML authentication login loop on Okta',
-    description: 'Users are stuck in redirect loop between Okta IdP and Guardian portal after ACS URL switch.',
-    category: 'Security',
-    priority: 'Critical',
-    status: 'Pending',
-    sentiment: 'Negative',
-    assignedTo: 'Alex Morgan (Support Agent)',
-    time: '32m ago',
-    slaRemaining: '40m',
-    slaStatus: 'warning',
-    channel: 'Chat',
-    action: 'SAML Metadata Assertion Binding In Progress',
-    messages: [
-      { sender: 'customer', name: 'Marcus Vance', text: 'Our team is locked out due to SAML redirect error. Can you verify the EntityID?', time: '35m ago' },
-      { sender: 'agent', name: 'Alex Morgan', text: 'I am inspecting your SAML metadata assertion bindings now.', time: '30m ago' }
-    ],
-    internalNotes: []
-  },
-  {
-    id: 'CX-4912',
-    customer: 'Sarah Jenkins',
-    company: 'Microsoft Corp',
-    email: 'sarah.j@microsoft.com',
-    tier: 'Gold Tier',
-    subject: 'Seat refund request for 5 accidental seat additions',
-    description: 'Accidental seat additions deallocated and refunded.',
-    category: 'Billing',
-    priority: 'Normal',
-    status: 'Solved',
-    sentiment: 'Positive',
-    assignedTo: 'Alex Morgan (Support Agent)',
-    time: '1h ago',
-    slaRemaining: 'Met',
-    slaStatus: 'good',
-    channel: 'Chat',
-    action: 'Refund Issued ($199.00)',
-    messages: [
-      { sender: 'customer', name: 'Sarah Jenkins', text: 'Hi, I accidentally added 5 new seat slots on our subscription yesterday. Can you please revert this?', time: '1h ago' },
-      { sender: 'agent', name: 'Alex Morgan', text: 'Refund of $199.00 USD processed and seat count restored to 40.', time: '58m ago' },
-      { sender: 'customer', name: 'Sarah Jenkins', text: 'Thank you for the quick seat refund!', time: '55m ago' }
-    ],
-    internalNotes: ['Auto-synced with Stripe billing portal.']
-  },
-  {
-    id: 'CX-4909',
-    customer: 'Andrew Larson',
-    company: 'Vercel Deployment',
-    email: 'alarson@vercel-labs.com',
-    tier: 'Standard Tier',
-    subject: 'Custom domain SSL binding failure on edge node',
-    description: 'Domain cert propagation delayed due to CAA DNS record restrictions.',
-    category: 'Technical',
-    priority: 'Normal',
-    status: 'Solved',
-    sentiment: 'Positive',
-    assignedTo: 'Alex Morgan (Support Agent)',
-    time: '2h ago',
-    slaRemaining: 'Met',
-    slaStatus: 'good',
-    channel: 'Chat',
-    action: 'Custom Domain SSL Bound',
-    messages: [
-      { sender: 'customer', name: 'Andrew Larson', text: 'SSL certificate verification is failing for custom subdomain.', time: '2h ago' },
-      { sender: 'agent', name: 'Alex Morgan', text: 'CAA records corrected and Let\'s Encrypt certificate re-issued.', time: '1h 50m ago' }
-    ],
-    internalNotes: []
-  }
-];
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
+const formatRelativeTime = (isoString) => {
+  if (!isoString) return 'Just now';
+  const diffMs = Date.now() - new Date(isoString).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return new Date(isoString).toLocaleDateString();
+};
+
+const normalizeTicket = (t) => {
+  const rawPriority = (t.priority || 'Medium').toLowerCase();
+  const mappedPriority =
+    rawPriority === 'urgent' || rawPriority === 'critical'
+      ? 'Critical'
+      : rawPriority === 'high'
+      ? 'High'
+      : rawPriority === 'low'
+      ? 'Low'
+      : 'Normal';
+
+  return {
+    id: t.id,
+    userId: t.userId || null,
+    customer: t.customer || 'Customer',
+    company: t.company || (t.phone ? `+91 ${t.phone}` : 'MyJio Customer'),
+    email: t.email || '',
+    phone: t.phone || '',
+    tier: t.tier || 'Jio Prime',
+    subject: t.subject || 'Support Request',
+    description: t.description || '',
+    category: t.category || 'General Support',
+    priority: mappedPriority,
+    status: t.status || 'Open',
+    sentiment: t.sentiment || (mappedPriority === 'Critical' ? 'Negative' : 'Neutral'),
+    assignedTo: t.assignedTo || 'Unassigned',
+    time: formatRelativeTime(t.updatedAt || t.createdAt),
+    slaRemaining: t.slaRemaining || (t.status === 'Solved' ? 'Met' : '1h 30m'),
+    slaStatus: t.slaStatus || (mappedPriority === 'Critical' ? 'warning' : 'good'),
+    channel: t.channel || 'web',
+    action: t.action || `Ticket ${t.status || 'Open'}`,
+    messages: Array.isArray(t.messages) && t.messages.length > 0
+      ? t.messages
+      : [
+          {
+            sender: 'customer',
+            name: t.customer || 'Customer',
+            text: t.description || t.subject || 'Support request submitted.',
+            time: formatRelativeTime(t.createdAt)
+          }
+        ],
+    internalNotes: Array.isArray(t.internalNotes) ? t.internalNotes : [],
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt
+  };
+};
 
 export function TicketProvider({ children }) {
-  const [tickets, setTickets] = useState(() => {
+  const [tickets, setTickets] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const refreshTickets = useCallback(async () => {
+    setLoading(true);
     try {
-      const saved = localStorage.getItem('cx_shared_tickets');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        // Clean up any old inconsistencies where status is Solved but priority was Critical
-        return parsed.map(t => t.status === 'Solved' ? { ...t, priority: 'Normal' } : t);
+      const response = await fetch(`${API_URL}/api/v1/tickets`);
+      const json = await response.json();
+      if (response.ok && json.success && Array.isArray(json.data)) {
+        setTickets(json.data.map(normalizeTicket));
       }
-      return INITIAL_TICKETS;
-    } catch {
-      return INITIAL_TICKETS;
+    } catch (err) {
+      console.error('[Tickets] Failed to fetch tickets from MongoDB:', err);
+    } finally {
+      setLoading(false);
     }
-  });
+  }, []);
 
-  // Save changes to localStorage so they persist across page changes & role switches
   useEffect(() => {
+    refreshTickets();
+  }, [refreshTickets]);
+
+  const persistTicketUpdate = async (ticketId, updates) => {
+    const payload = {
+      ...updates,
+      updatedAt: new Date().toISOString()
+    };
+
     try {
-      localStorage.setItem('cx_shared_tickets', JSON.stringify(tickets));
-    } catch (e) {
-      console.error('Failed to save tickets to localStorage', e);
+      const response = await fetch(`${API_URL}/api/v1/tickets/${encodeURIComponent(ticketId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await response.json();
+      if (response.ok && json.success && json.data) {
+        const updated = normalizeTicket(json.data);
+        setTickets((prev) => prev.map((t) => (t.id === ticketId ? updated : t)));
+        return updated;
+      }
+    } catch (err) {
+      console.error(`[Tickets] Failed to update ticket ${ticketId}:`, err);
     }
-  }, [tickets]);
-
-  // Escalate a ticket from Support Agent to Manager
-  const escalateTicket = (ticketId, agentName = 'Alex Morgan (Support Agent)') => {
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id === ticketId) {
-          return {
-            ...t,
-            priority: 'Critical',
-            status: 'Escalated',
-            action: `Escalated by ${agentName}: Requires Manager Review`,
-            sentiment: 'Negative',
-            time: 'Just now',
-            internalNotes: [
-              ...(t.internalNotes || []),
-              `Escalated to Manager by ${agentName} at ${new Date().toLocaleTimeString()}`
-            ]
-          };
-        }
-        return t;
-      })
-    );
+    return null;
   };
 
-  // Solve / Approve a ticket
-  const solveTicket = (ticketId, agentName = 'Operations Manager') => {
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id === ticketId) {
-          return {
-            ...t,
-            status: 'Solved',
-            priority: 'Normal', // Cleared from critical escalation queue
-            slaRemaining: 'Met',
-            action: `Resolved by ${agentName}`,
-            sentiment: 'Positive',
-            time: 'Just now'
-          };
-        }
-        return t;
-      })
-    );
+  const escalateTicket = async (ticketId, agentName = 'Support Agent') => {
+    const existing = tickets.find((t) => t.id === ticketId);
+    const updatedNotes = [
+      ...(existing?.internalNotes || []),
+      `Escalated to Manager by ${agentName} at ${new Date().toLocaleTimeString()}`
+    ];
+
+    await persistTicketUpdate(ticketId, {
+      priority: 'Urgent',
+      status: 'Escalated',
+      sentiment: 'Negative',
+      slaStatus: 'warning',
+      action: `Escalated by ${agentName}: Requires Manager Review`,
+      internalNotes: updatedNotes
+    });
   };
 
-  // Send a reply from Support Agent
-  const addReply = (ticketId, replyText, agentName = 'Alex Morgan (Support Agent)') => {
+  const solveTicket = async (ticketId, agentName = 'Support Agent') => {
+    await persistTicketUpdate(ticketId, {
+      status: 'Solved',
+      priority: 'Low',
+      slaRemaining: 'Met',
+      slaStatus: 'good',
+      sentiment: 'Positive',
+      action: `Resolved by ${agentName}`
+    });
+  };
+
+  const addReply = async (ticketId, replyText, agentName = 'Support Agent') => {
+    const existing = tickets.find((t) => t.id === ticketId);
     const newMsg = {
       sender: 'agent',
       name: agentName,
       text: replyText,
-      time: 'Just now'
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
+    const updatedMessages = [...(existing?.messages || []), newMsg];
 
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id === ticketId) {
-          return {
-            ...t,
-            status: t.status === 'Solved' ? 'Solved' : 'Pending', // Awaiting customer response
-            time: 'Just now',
-            messages: [...(t.messages || []), newMsg]
-          };
-        }
-        return t;
-      })
-    );
+    await persistTicketUpdate(ticketId, {
+      status: existing?.status === 'Solved' ? 'Solved' : 'Pending',
+      assignedTo: agentName,
+      messages: updatedMessages
+    });
   };
 
-  // Add internal staff note
-  const addInternalNote = (ticketId, noteText) => {
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id === ticketId) {
-          return {
-            ...t,
-            internalNotes: [...(t.internalNotes || []), noteText]
-          };
-        }
-        return t;
-      })
-    );
-  };
+  const addInternalNote = async (ticketId, noteText) => {
+    const existing = tickets.find((t) => t.id === ticketId);
+    const updatedNotes = [...(existing?.internalNotes || []), noteText];
 
-  // Reset to sample data
-  const resetTickets = () => {
-    setTickets(INITIAL_TICKETS);
-    localStorage.setItem('cx_shared_tickets', JSON.stringify(INITIAL_TICKETS));
+    await persistTicketUpdate(ticketId, {
+      internalNotes: updatedNotes
+    });
   };
 
   return (
     <TicketContext.Provider
       value={{
         tickets,
+        loading,
+        refreshTickets,
         escalateTicket,
         solveTicket,
         addReply,
         addInternalNote,
-        resetTickets
+        resetTickets: refreshTickets
       }}
     >
       {children}
@@ -262,4 +188,5 @@ export function useTickets() {
   }
   return context;
 }
+
 export default TicketContext;

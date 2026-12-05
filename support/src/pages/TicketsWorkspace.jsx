@@ -40,7 +40,7 @@ export default function TicketsWorkspace() {
     e.preventDefault();
     if (!newMsg.trim() || !activeTicket.id) return;
 
-    const agentName = user?.name || 'Alex Morgan (Support Agent)';
+    const agentName = user?.name || 'Support Agent';
     addReply(activeTicket.id, newMsg, agentName);
     const sentText = newMsg;
     setNewMsg('');
@@ -305,7 +305,7 @@ export default function TicketsWorkspace() {
 
             <div>
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Assigned Support Staff</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200 block mt-0.5">{activeTicket.assignedTo || 'Alex Morgan'}</span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200 block mt-0.5">{activeTicket.assignedTo || 'Unassigned'}</span>
             </div>
           </div>
 
