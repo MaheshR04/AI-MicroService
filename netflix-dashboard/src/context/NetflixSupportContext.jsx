@@ -106,6 +106,46 @@ export function NetflixSupportProvider({ children }) {
       const data = await res.json();
       if (data?.success && Array.isArray(data.data)) {
         setTickets(data.data);
+        const primary = data.data[0];
+        if (primary) {
+          setSessionTicketId(primary.id);
+          if (Array.isArray(primary.messages) && primary.messages.length > 0) {
+            setMessages((prev) => {
+              if (prev.length === 0) {
+                return primary.messages.map((m, idx) => ({
+                  id: `msg_db_${primary.id}_${idx}`,
+                  sender: m.sender === 'customer' ? 'user' : 'ai',
+                  isHumanAgent: m.sender === 'agent',
+                  agentName: m.sender === 'agent' ? (m.name || 'Support Agent') : undefined,
+                  type: m.sender === 'customer' ? 'text' : 'text_reply',
+                  text: m.text,
+                  intent: m.intent || (m.sender === 'agent' ? 'Human Support Reply' : undefined),
+                  ticketId: primary.id,
+                  time: m.time || ''
+                }));
+              }
+
+              // Live-sync any new Human Support Agent replies from MongoDB without duplicating local bubbles
+              const existingTexts = new Set(prev.map((p) => `${p.isHumanAgent ? 'agent' : p.sender}:${p.text}`));
+              const newAgentMsgs = primary.messages
+                .filter((m) => m.sender === 'agent' && !existingTexts.has(`agent:${m.text}`))
+                .map((m, idx) => ({
+                  id: `msg_agent_live_${Date.now()}_${idx}`,
+                  sender: 'ai',
+                  isHumanAgent: true,
+                  agentName: m.name || 'Human Support Specialist',
+                  type: 'text_reply',
+                  text: m.text,
+                  intent: 'Live Human Agent Reply',
+                  model: `${m.name || 'Support Specialist'} (Human)`,
+                  ticketId: primary.id,
+                  time: m.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                }));
+
+              return newAgentMsgs.length > 0 ? [...prev, ...newAgentMsgs] : prev;
+            });
+          }
+        }
       }
     } catch (err) {
       console.warn('Failed to fetch user tickets:', err);
@@ -139,6 +179,16 @@ export function NetflixSupportProvider({ children }) {
     };
     hydrateSession();
   }, [token, fetchUserTickets]);
+
+  // Live polling for human support agent replies (every 3s while chat open, 10s otherwise)
+  useEffect(() => {
+    if (!user?.userId) return;
+    const intervalMs = isChatOpen ? 3000 : 10000;
+    const timer = setInterval(() => {
+      fetchUserTickets(user.userId);
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [user?.userId, isChatOpen, fetchUserTickets]);
 
   // Real Register API -> MongoDB
   const registerUser = async (formData) => {
@@ -483,12 +533,13 @@ export function NetflixSupportProvider({ children }) {
     setMessages(prev => [...prev, userMsg]);
     setIsTyping(true);
 
-    // 1. Generate smart, intent-aware AI reply
+    // 1. Generate smart, intent-aware AI reply with multi-turn history
     const aiResult = await generateSmartJioReply({
       message: trimmed,
       user,
       language: chatLanguage || 'en',
-      conversationId: sessionTicketId ? `conv_${sessionTicketId}` : `conv_${user?.userId || 'guest'}`
+      conversationId: sessionTicketId ? `conv_${sessionTicketId}` : `conv_${user?.userId || 'guest'}`,
+      history: messages
     });
 
     const aiMsgTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -533,6 +584,58 @@ export function NetflixSupportProvider({ children }) {
     setIsTyping(false);
   };
 
+  /**
+   * Human-in-the-Loop Escalation -> marks user's ticket as Escalated / Urgent in MongoDB
+   */
+  const escalateToHumanAgent = async (reason = 'Customer requested live human specialist') => {
+    if (!user?.userId) return;
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const escalationMsg = {
+      sender: 'customer',
+      name: user.name || 'Customer',
+      text: `Requested Human Support Specialist: ${reason}`,
+      time: nowTime
+    };
+    const res = await createSupportTicket(
+      `Human Specialist Escalation: ${user.name}`,
+      'Urgent',
+      reason,
+      {
+        category: 'Human Escalation',
+        channel: 'chat',
+        action: 'Escalated to Human Support Specialist',
+        messages: [escalationMsg]
+      }
+    );
+    const tId = res?.ticket?.id || sessionTicketId;
+    if (tId) {
+      await fetch(`${API_BASE}/tickets/${encodeURIComponent(tId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'Escalated',
+          priority: 'Urgent',
+          action: 'Escalated to Human Support Specialist'
+        })
+      }).catch(() => {});
+    }
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `msg_esc_${Date.now()}`,
+        sender: 'ai',
+        type: 'text_reply',
+        text: `Your conversation and ticket **#${tId || 'CX'}** have been **escalated to a live Human Support Specialist**.\n\nOur frontline team on the Support Desk now sees your complete chat history and will assist you right away.`,
+        intent: 'Human-in-the-Loop Escalation',
+        model: 'JioCare Escalation Router',
+        latencyMs: 15,
+        ticketId: tId,
+        time: nowTime,
+        showMenuAction: true
+      }
+    ]);
+  };
+
   return (
     <NetflixSupportContext.Provider
       value={{
@@ -575,7 +678,8 @@ export function NetflixSupportProvider({ children }) {
         selectedAnalysis,
         isAnalysisModalOpen,
         setIsAnalysisModalOpen,
-        openAnalysisModal
+        openAnalysisModal,
+        escalateToHumanAgent
       }}
     >
       {children}

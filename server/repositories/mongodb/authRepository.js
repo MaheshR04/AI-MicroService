@@ -8,6 +8,8 @@ class MongoAuthRepository extends AuthRepository {
   constructor() {
     super();
     this.store = new MongoBaseRepository('users');
+    this.store.collection.createIndex({ email: 1 }, { unique: true, background: true }).catch(() => {});
+    this.store.collection.createIndex({ userId: 1 }, { unique: true, background: true }).catch(() => {});
   }
 
   async register(userDetails = {}) {
@@ -84,7 +86,7 @@ class MongoAuthRepository extends AuthRepository {
     const token = jwt.sign(
       { userId: newUser.userId, email: newUser.email, role: newUser.role },
       JWT_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: '30d' }
     );
 
     const sanitized = this.store.withoutMongoId(newUser);
@@ -131,7 +133,7 @@ class MongoAuthRepository extends AuthRepository {
     const token = jwt.sign(
       { userId: user.userId, email: user.email, role: user.role },
       JWT_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: '30d' }
     );
 
     const sanitized = this.store.withoutMongoId(user);

@@ -40,6 +40,17 @@ const ICON_MAP = {
   Globe: Globe,
 };
 
+const VOICE_LOCALE_MAP = {
+  en: 'en-IN',
+  hi: 'hi-IN',
+  mr: 'mr-IN',
+  gu: 'gu-IN',
+  ta: 'ta-IN',
+  bn: 'bn-IN',
+  te: 'te-IN',
+  kn: 'kn-IN'
+};
+
 const formatMessageText = (text) => {
   if (!text) return null;
   const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
@@ -73,16 +84,18 @@ export default function SupportChatDrawer() {
     selectedAnalysis,
     isAnalysisModalOpen,
     setIsAnalysisModalOpen,
-    openAnalysisModal
+    openAnalysisModal,
+    escalateToHumanAgent
   } = useNetflixSupport();
 
   const [inputVal, setInputVal] = useState('');
-  const [isMaximized, setIsMaximized] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(true);
   const [copiedId, setCopiedId] = useState(null);
   const [isListening, setIsListening] = useState(false);
   const [speakingId, setSpeakingId] = useState(null);
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
+  const audioRef = useRef(null);
 
   // Auto scroll to bottom
   useEffect(() => {
@@ -106,18 +119,85 @@ export default function SupportChatDrawer() {
     setTimeout(() => setCopiedId(null), 1500);
   };
 
-  const handleSpeak = (id, text) => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    if (speakingId === id) {
+  const stopActiveSpeech = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  };
+
+  const handleSpeak = async (id, text) => {
+    const wasSame = speakingId === id;
+    stopActiveSpeech();
+    if (wasSame) {
       setSpeakingId(null);
       return;
     }
-    const cleanText = String(text).replace(/\*\*|`|\*/g, '');
-    const utter = new SpeechSynthesisUtterance(cleanText);
-    utter.onend = () => setSpeakingId(null);
+
+    const langCode = chatLanguage || 'en';
+    const cleanText = String(text)
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/[*_`#>|•→]/g, ' ')
+      .replace(/₹\s*/g, 'rupees ')
+      .replace(/\n+/g, '. ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanText) return;
+
     setSpeakingId(id);
-    window.speechSynthesis.speak(utter);
+
+    // 1. Primary: Server-side native-language MP3 TTS (works in Brave, Chrome, Edge even without OS language packs)
+    try {
+      const res = await fetch('/api/v1/chat/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: cleanText, lang: langCode })
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0) {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          audioRef.current = audio;
+          audio.onended = () => {
+            URL.revokeObjectURL(url);
+            setSpeakingId(null);
+          };
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            setSpeakingId(null);
+          };
+          await audio.play();
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('Backend TTS unavailable, falling back to browser speechSynthesis:', err);
+    }
+
+    // 2. Fallback: Browser speechSynthesis
+    if ('speechSynthesis' in window) {
+      const targetLocale = VOICE_LOCALE_MAP[langCode] || 'en-IN';
+      setTimeout(() => {
+        window.speechSynthesis.resume();
+        const utter = new SpeechSynthesisUtterance(cleanText);
+        utter.lang = targetLocale;
+        const voices = window.speechSynthesis.getVoices();
+        const matchedVoice =
+          voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(langCode.toLowerCase()));
+        if (matchedVoice) utter.voice = matchedVoice;
+        utter.onend = () => setSpeakingId(null);
+        utter.onerror = () => setSpeakingId(null);
+        window.speechSynthesis.speak(utter);
+      }, 60);
+    } else {
+      setSpeakingId(null);
+    }
   };
 
   const toggleVoiceInput = () => {
@@ -129,7 +209,7 @@ export default function SupportChatDrawer() {
       return;
     }
     const recognition = new SpeechRecognition();
-    recognition.lang = chatLanguage === 'hi' ? 'hi-IN' : chatLanguage === 'kn' ? 'kn-IN' : 'en-IN';
+    recognition.lang = VOICE_LOCALE_MAP[chatLanguage || 'en'] || 'en-IN';
     recognition.interimResults = false;
     recognition.onresult = (event) => {
       const transcript = event.results?.[0]?.[0]?.transcript || '';
@@ -151,15 +231,15 @@ export default function SupportChatDrawer() {
     <div
       className={
         isMaximized
-          ? 'fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6'
+          ? 'fixed inset-0 z-50 bg-neutral-950 flex flex-col w-screen h-screen overflow-hidden'
           : 'fixed bottom-4 right-4 left-4 sm:left-auto sm:right-6 sm:w-[440px] z-50'
       }
     >
       <div
-        className={`flex flex-col shadow-2xl bg-neutral-950 border border-white/15 rounded-2xl overflow-hidden transition-all duration-200 ${
+        className={`flex flex-col shadow-2xl bg-neutral-950 overflow-hidden transition-all duration-200 ${
           isMaximized
-            ? 'w-full max-w-5xl h-[88vh] max-h-[820px]'
-            : 'w-full h-[580px] max-h-[calc(100vh-5.5rem)]'
+            ? 'w-full h-full rounded-none border-0'
+            : 'w-full h-[580px] max-h-[calc(100vh-5.5rem)] rounded-2xl border border-white/15'
         }`}
       >
         {/* Top Header */}
@@ -356,20 +436,34 @@ export default function SupportChatDrawer() {
 
           return (
             <div key={msg.id} className="flex items-start gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-blue-600/30 text-blue-400 flex items-center justify-center shrink-0 text-xs font-bold mt-1">
-                <Bot className="w-4 h-4" />
+              <div
+                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs font-bold mt-1 ${
+                  msg.isHumanAgent
+                    ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40'
+                    : 'bg-blue-600/30 text-blue-400'
+                }`}
+              >
+                {msg.isHumanAgent ? '👤' : <Bot className="w-4 h-4" />}
               </div>
               <div className="flex-1 space-y-1.5 min-w-0">
                 {/* Top Metadata Row */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                  <span className="font-bold text-white">JioCare AI</span>
+                  <span className="font-bold text-white">
+                    {msg.isHumanAgent ? (msg.agentName || 'Support Specialist') : 'JioCare AI'}
+                  </span>
                   <span className="text-neutral-500">• {msg.time}</span>
-                  {msg.model && (
-                    <span className="px-2 py-0.5 rounded bg-blue-600/15 text-blue-300 border border-blue-500/30 font-medium">
-                      {msg.model}
+                  {msg.isHumanAgent ? (
+                    <span className="px-2 py-0.5 rounded bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold">
+                      Live Human Agent
                     </span>
+                  ) : (
+                    msg.model && (
+                      <span className="px-2 py-0.5 rounded bg-blue-600/15 text-blue-300 border border-blue-500/30 font-medium">
+                        {msg.model}
+                      </span>
+                    )
                   )}
-                  {msg.latencyMs && (
+                  {!msg.isHumanAgent && msg.latencyMs && (
                     <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">
                       ⚡ {msg.latencyMs}ms
                     </span>
@@ -377,7 +471,13 @@ export default function SupportChatDrawer() {
                 </div>
 
                 {/* Main Bubble */}
-                <div className="bg-neutral-900 border border-white/10 p-3.5 rounded-2xl rounded-tl-sm text-xs text-neutral-200 shadow-md space-y-2.5">
+                <div
+                  className={`p-3.5 rounded-2xl rounded-tl-sm text-xs text-neutral-200 shadow-md space-y-2.5 border ${
+                    msg.isHumanAgent
+                      ? 'bg-emerald-950/30 border-emerald-500/30'
+                      : 'bg-neutral-900 border-white/10'
+                  }`}
+                >
                   <p className="whitespace-pre-line leading-relaxed">{formatMessageText(msg.text)}</p>
 
                   {(msg.showMenuAction || msg.suggestedQueryId) && (
@@ -396,6 +496,14 @@ export default function SupportChatDrawer() {
                           className="px-3 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-[11px] font-semibold transition flex items-center gap-1.5"
                         >
                           <span>📋 Open Quick Menu</span>
+                        </button>
+                      )}
+                      {msg.intent !== 'Human-in-the-Loop Escalation' && (
+                        <button
+                          onClick={() => escalateToHumanAgent(`Customer escalated from "${msg.intent || 'Chat'}"`)}
+                          className="px-3 py-1 rounded-lg bg-amber-600/15 hover:bg-amber-600/25 text-amber-300 border border-amber-500/30 text-[11px] font-semibold transition flex items-center gap-1.5"
+                        >
+                          <span>👤 Human Agent</span>
                         </button>
                       )}
                     </div>
@@ -419,10 +527,13 @@ export default function SupportChatDrawer() {
                     <div className="flex items-center gap-1 text-neutral-400">
                       <button
                         onClick={() => handleSpeak(msg.id, msg.text)}
-                        title="Read reply aloud"
-                        className={`p-1.5 rounded-lg hover:bg-white/10 transition ${speakingId === msg.id ? 'text-cyan-400' : 'hover:text-white'}`}
+                        title={speakingId === msg.id ? 'Stop speaking' : 'Read reply aloud'}
+                        className={`px-2 py-1 rounded-lg hover:bg-white/10 transition flex items-center gap-1 text-[10px] font-semibold ${
+                          speakingId === msg.id ? 'text-cyan-300 bg-cyan-500/15' : 'hover:text-white'
+                        }`}
                       >
                         <Volume2 className="w-3.5 h-3.5" />
+                        {speakingId === msg.id && <span>Speaking...</span>}
                       </button>
                       <button
                         onClick={() => handleCopy(msg.id, msg.text)}

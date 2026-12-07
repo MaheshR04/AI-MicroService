@@ -173,9 +173,23 @@ export default function UserRegisterModal() {
         {/* Alerts */}
         <div className="px-5 pt-4 space-y-2">
           {errorMsg && (
-            <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-              <span>{errorMsg}</span>
+            <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs space-y-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+              {activeView === 'register' && errorMsg.toLowerCase().includes('already exists') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginData({ identifier: regData.email || regData.phone, password: '' });
+                    setAuthMode('login');
+                  }}
+                  className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] transition"
+                >
+                  Already Registered? Switch to Sign In →
+                </button>
+              )}
             </div>
           )}
           {successMsg && (

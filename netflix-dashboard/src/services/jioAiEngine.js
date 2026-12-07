@@ -135,26 +135,70 @@ function detectSentiment(text) {
   return { sentiment: 'Neutral', sentimentScore: 0.72 };
 }
 
-export async function generateSmartJioReply({ message, user, language = 'en', conversationId }) {
+const LANG_NAMES = {
+  en: 'English',
+  hi: 'Hindi',
+  mr: 'Marathi',
+  gu: 'Gujarati',
+  ta: 'Tamil',
+  bn: 'Bengali',
+  te: 'Telugu',
+  kn: 'Kannada'
+};
+
+const LOCALIZED_GREETINGS = {
+  hi: (name) => `नमस्ते **${name}**! 👋 आज मैं आपकी क्या सहायता कर सकता हूँ?\n\nआप मुझसे **5G डेटा समस्या**, **नेटवर्क कवरेज**, **रिचार्ज प्लान**, **SIM खो गया/PUK**, **JioFiber Wi-Fi**, या **Netflix OTT** के बारे में पूछ सकते हैं — या नीचे Quick Menu से चुनें।`,
+  kn: (name) => `ನಮಸ್ಕಾರ **${name}**! 👋 ಇಂದು ನಾನು ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?\n\nನೀವು **5G ಡೇಟಾ ಸಮಸ್ಯೆ**, **ನೆಟ್‌ವರ್ಕ್**, **ರಿಚಾರ್ಜ್ ಪ್ಲಾನ್**, **SIM / PUK**, **JioFiber Wi-Fi**, ಅಥವಾ **Netflix OTT** ಬಗ್ಗೆ ಕೇಳಬಹುದು — ಅಥವಾ Quick Menu ಆಯ್ಕೆಮಾಡಿ.`,
+  mr: (name) => `नमस्कार **${name}**! 👋 आज मी तुम्हाला कशी मदत करू शकतो?\n\nतुम्ही **5G डेटा**, **नेटवर्क**, **रिचार्ज प्लॅन**, **SIM / PUK**, **JioFiber Wi-Fi**, किंवा **Netflix OTT** बद्दल विचारू शकता — किंवा Quick Menu निवडा.`,
+  gu: (name) => `નમસ્તે **${name}**! 👋 આજે હું તમને કેવી રીતે મદદ કરી શકું?\n\nતમે **5G ડેટા**, **નેટવર્ક**, **રિચાર્જ પ્લાન**, **SIM / PUK**, **JioFiber Wi-Fi**, અથવા **Netflix OTT** વિશે પૂછી શકો છો.`,
+  ta: (name) => `வணக்கம் **${name}**! 👋 இன்று நான் உங்களுக்கு எவ்வாறு உதவ முடியும்?\n\n**5G டேட்டா**, **நெட்வொர்க்**, **ரீசார்ஜ் திட்டங்கள்**, **SIM / PUK**, **JioFiber**, அல்லது **Netflix OTT** பற்றி கேட்கலாம்.`,
+  bn: (name) => `নমস্কার **${name}**! 👋 আজ আমি আপনাকে কীভাবে সাহায্য করতে পারি?\n\nআপনি **5G ডেটা**, **নেটওয়ার্ক**, **রিচার্জ প্ল্যান**, **SIM / PUK**, **JioFiber**, বা **Netflix OTT** সম্পর্কে জিজ্ঞাসা করতে পারেন।`,
+  te: (name) => `నమస్కారం **${name}**! 👋 ఈరోజు నేను మీకు ఎలా సహాయపడగలను?\n\nమీరు **5G డేటా**, **నెట్‌వర్క్**, **రీఛార్జ్ ప్లాన్స్**, **SIM / PUK**, **JioFiber**, లేదా **Netflix OTT** గురించి అడగవచ్చు.`,
+  en: (name) => `Hello **${name}**! 👋 How can I assist you today?\n\nYou can ask me about **5G data issues**, **network coverage**, **recharge plans**, **SIM Lost/PUK**, **JioFiber Wi-Fi**, or **Netflix OTT** — or pick an option from the Quick Menu.`
+};
+
+const LOCALIZED_CLARIFICATION = {
+  hi: (q) => `मैं **"${q}"** से आपका प्रश्न स्पष्ट रूप से समझ नहीं पाया।\n\nकृपया कुछ शब्दों में अपनी समस्या बताएं (जैसे: *"5G डेटा काम नहीं कर रहा"*, *"JioFiber Wi-Fi बंद है"*, *"SIM PUK कोड चाहिए"*, *"रिचार्ज प्लान दिखाएं"*) या **Open Quick Menu** पर क्लिक करें।`,
+  kn: (q) => `**"${q}"** ಎಂಬುದರಿಂದ ನಿಮ್ಮ ಪ್ರಶ್ನೆ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ.\n\nದಯವಿಟ್ಟು ನಿಮ್ಮ ಸಮಸ್ಯೆಯನ್ನು ಕೆಲವು ಪದಗಳಲ್ಲಿ ತಿಳಿಸಿ (ಉದಾ: *"5G ಡೇಟಾ ಕೆಲಸ ಮಾಡುತ್ತಿಲ್ಲ"*, *"JioFiber Wi-Fi ಸಮಸ್ಯೆ"*, *"SIM PUK ಕೋಡ್ ಬೇಕು"*) ಅಥವಾ **Open Quick Menu** ಬಳಸಿ.`,
+  mr: (q) => `**"${q}"** मधून तुमचा प्रश्न स्पष्ट झाला नाही.\n\nकृपया तुमची समस्या थोडक्यात सांगा (उदा: *"5G डेटा चालत नाही"*, *"JioFiber Wi-Fi बंद आहे"*, *"SIM PUK कोड हवा"*) किंवा **Open Quick Menu** वापरा.`,
+  gu: (q) => `**"${q}"** માંથી તમારો પ્રશ્ન સ્પષ્ટ થયો નથી. કૃપા કરીને તમારી સમસ્યા ટૂંકમાં લખો અથવા **Open Quick Menu** પસંદ કરો.`,
+  ta: (q) => `**"${q}"** என்பதிலிருந்து உங்கள் கேள்வி தெளிவாக இல்லை. தயவுசெய்து உங்கள் சிக்கலை சுருக்கமாக விளக்கவும் அல்லது **Open Quick Menu** ஐப் பயன்படுத்தவும்.`,
+  bn: (q) => `**"${q}"** থেকে আপনার প্রশ্নটি স্পষ্ট হয়নি। অনুগ্রহ করে আপনার সমস্যাটি সংক্ষেপে লিখুন বা **Open Quick Menu** ব্যবহার করুন।`,
+  te: (q) => `**"${q}"** నుండి మీ ప్రశ్న స్పష్టంగా లేదు. దయచేసి మీ సమస్యను క్లుప్తంగా వివరించండి లేదా **Open Quick Menu** ఉపయోగించండి.`,
+  en: (q) => `I didn't quite catch what you need help with from **"${q}"**.\n\nCould you describe your issue in a few words? For example:\n• *"Not able to use 5G data"*\n• *"JioFiber Wi-Fi is disconnected"*\n• *"Need my SIM PUK code"*\n• *"Show best recharge plans"*\n\nOr tap **Open Quick Menu** below to pick a category.`
+};
+
+export async function generateSmartJioReply({ message, user, language = 'en', conversationId, history = [] }) {
   const startTime = Date.now();
   const trimmed = (message || '').trim();
   const lower = trimmed.toLowerCase();
   const entities = extractEntities(trimmed);
   const { sentiment, sentimentScore } = detectSentiment(trimmed);
 
-  // 1. Try real FastAPI + Groq LLaMA-3 backend first
+  // 1. Try real Google Gemini / AI Backend first
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    const matchedRule = INTENT_RULES.find((rule) =>
+      rule.keywords.some((kw) => lower.includes(kw))
+    );
 
     const res = await fetch('/api/v1/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        message: `[Customer: ${user?.name || 'User'} | Mobile: +91 ${user?.phone || ''} | Plan: ${user?.plan || ''} | Language: ${language}] ${trimmed}`,
+        message: `Customer Name: ${user?.name || 'User'} | Mobile: +91 ${user?.phone || ''} | Plan: ${user?.plan || ''} | Fiber ID: ${user?.fiberId || ''} | Preferred Language: ${LANG_NAMES[language] || 'English'} (Reply in native script)\nUser Query: ${trimmed}`,
         conversationId: conversationId || `conv_${user?.userId || 'guest'}`,
-        customerId: user?.userId || 'guest'
+        customerId: user?.userId || 'guest',
+        history: (history || [])
+          .filter((m) => m && (m.sender === 'user' || m.sender === 'ai') && m.text)
+          .slice(-6)
+          .map((m) => ({
+            role: m.sender === 'user' ? 'user' : 'model',
+            text: m.text
+          }))
       })
     });
     clearTimeout(timeoutId);
@@ -172,30 +216,35 @@ export async function generateSmartJioReply({ message, user, language = 'en', co
 
       if (!isErrorReply) {
         const latencyMs = Date.now() - startTime;
+        const intentLabel = matchedRule ? matchedRule.buildReply(user, trimmed, language).intent : 'Gemini AI Resolution';
+        const categoryLabel = matchedRule ? matchedRule.category : 'AI Copilot';
+        const priorityLevel = matchedRule ? matchedRule.priority : (sentiment === 'Negative' ? 'High' : 'Medium');
+        const urgencyLabel = priorityLevel === 'Urgent' ? 'Critical' : priorityLevel;
+
         return {
           reply: aiText,
-          intent: 'Groq LLaMA-3 AI Response',
-          category: 'AI Copilot',
-          priority: sentiment === 'Negative' ? 'High' : 'Medium',
-          suggestedQueryId: null,
+          intent: intentLabel,
+          category: categoryLabel,
+          priority: priorityLevel,
+          suggestedQueryId: matchedRule ? matchedRule.id : null,
           source: 'llm-backend',
-          model: 'Backend Gateway (FastAPI / Groq LLaMA-3)',
+          model: aiData?.model || 'Google Gemini (gemini-flash-latest)',
           latencyMs,
           queryAnalysis: {
-            intent: 'Groq LLaMA-3 Conversational Resolution',
-            category: 'AI Copilot',
+            intent: intentLabel,
+            category: categoryLabel,
             sentiment,
             sentimentScore,
-            urgency: sentiment === 'Negative' ? 'High' : 'Low',
-            slaMinutes: sentiment === 'Negative' ? 30 : 120,
-            confidence: 96,
+            urgency: urgencyLabel,
+            slaMinutes: priorityLevel === 'Urgent' ? 15 : priorityLevel === 'High' ? 45 : 120,
+            confidence: 97,
             entities,
-            recommendedAction: 'Deliver contextual LLM resolution & sync ticket',
-            requiresHumanEscalation: false,
+            recommendedAction: `Deliver Gemini AI resolution & sync ${categoryLabel} ticket`,
+            requiresHumanEscalation: priorityLevel === 'Urgent',
             reasoningSteps: [
-              `Authenticated request routed through Express Gateway to FastAPI AI Service.`,
-              `Detected ${sentiment} sentiment (${Math.round(sentimentScore * 100)}%) across user query.`,
-              `Generated response via ${aiData?.model || 'llama-3.3-70b-versatile'} in ${latencyMs}ms.`
+              `Analyzed user query "${trimmed}" with Google Gemini (${aiData?.model || 'gemini-flash-latest'}).`,
+              `Detected ${sentiment} sentiment (${Math.round(sentimentScore * 100)}%) and ${urgencyLabel} urgency.`,
+              `Generated personalized response for +91 ${user?.phone || 'N/A'} in ${latencyMs}ms.`
             ]
           }
         };
@@ -252,7 +301,7 @@ export async function generateSmartJioReply({ message, user, language = 'en', co
       source: 'intent-engine',
       model: 'JioCare Semantic AI Engine',
       latencyMs,
-      reply: `Hello **${user?.name || 'there'}**! 👋 How can I assist you today?\n\nYou can ask me about **5G data issues**, **network coverage**, **recharge plans**, **SIM Lost/PUK**, **JioFiber Wi-Fi**, or **Netflix OTT** — or pick an option from the Quick Menu.`,
+      reply: (LOCALIZED_GREETINGS[language] || LOCALIZED_GREETINGS.en)(user?.name || 'Customer'),
       queryAnalysis: {
         intent: 'Welcome Greeting',
         category: 'General Support',
@@ -282,12 +331,7 @@ export async function generateSmartJioReply({ message, user, language = 'en', co
     source: 'intent-engine',
     model: 'JioCare Semantic AI Engine',
     latencyMs,
-    reply: `I didn't quite catch what you need help with from **"${trimmed}"**.\n\nCould you describe your issue in a few words? For example:\n` +
-      `• *"Not able to use 5G data"*\n` +
-      `• *"JioFiber Wi-Fi is disconnected"*\n` +
-      `• *"Need my SIM PUK code"*\n` +
-      `• *"Show best recharge plans"*\n\n` +
-      `Or tap **Open Quick Menu** below to pick a category.`,
+    reply: (LOCALIZED_CLARIFICATION[language] || LOCALIZED_CLARIFICATION.en)(trimmed),
     queryAnalysis: {
       intent: 'Clarification Needed',
       category: 'General Support',

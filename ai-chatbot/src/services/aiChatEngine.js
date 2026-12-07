@@ -25,7 +25,7 @@ export async function generateChatReply(userMessage, conversationHistory = [], q
       if (backendReply) {
         return {
           reply: backendReply,
-          model: 'Backend Gateway (FastAPI / Groq LLaMA-3)',
+          model: 'Google Gemini (gemini-flash-lite-latest)',
           latencyMs: Date.now() - startTime,
           provider: 'backend'
         };
@@ -101,13 +101,17 @@ async function callBackendGateway(message, history) {
     body: JSON.stringify({
       message,
       conversationId: 'chatbot_web_session',
-      customerId: 'cust_web_user'
+      customerId: 'cust_web_user',
+      history: (history || []).slice(-6).map((m) => ({
+        role: m.sender === 'user' ? 'user' : 'model',
+        text: m.text
+      }))
     })
   });
 
   if (!response.ok) throw new Error(`Gateway returned HTTP ${response.status}`);
   const data = await response.json();
-  return data.data?.reply || data.data?.response || data.message;
+  return data.data?.data?.reply || data.data?.reply || data.data?.response || null;
 }
 
 /**

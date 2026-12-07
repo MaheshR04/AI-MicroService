@@ -70,11 +70,16 @@ export function AuthProvider({ children }) {
     const cleanEmail = email.trim().toLowerCase();
     const cleanPass = password.trim();
 
-    const response = await fetch(`${API_URL}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, password: cleanPass })
-    });
+    let response;
+    try {
+      response = await fetch(`${API_URL}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password: cleanPass })
+      });
+    } catch {
+      throw new Error('Cannot reach Backend Server (http://localhost:5000). Please run "npm run dev:server" or start-backend.bat.');
+    }
 
     const json = await response.json().catch(() => ({}));
     if (!response.ok || !json.success) {
@@ -94,18 +99,23 @@ export function AuthProvider({ children }) {
   };
 
   const register = async ({ name, email, password, role = 'manager', company, title }) => {
-    const response = await fetch(`${API_URL}/api/v1/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        password: password.trim(),
-        role,
-        title: title || 'Operations Manager',
-        company: company ? company.trim() : 'Enterprise AI Corp'
-      })
-    });
+    let response;
+    try {
+      response = await fetch(`${API_URL}/api/v1/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password: password.trim(),
+          role,
+          title: title || 'Operations Manager',
+          company: company ? company.trim() : 'Enterprise AI Corp'
+        })
+      });
+    } catch {
+      throw new Error('Cannot reach Backend Server (http://localhost:5000). Please run "npm run dev:server" or start-backend.bat.');
+    }
 
     const json = await response.json().catch(() => ({}));
     if (!response.ok || !json.success) {

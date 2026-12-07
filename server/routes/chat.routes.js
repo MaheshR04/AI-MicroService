@@ -10,6 +10,9 @@ router.get('/health', chatController.getChatHealth);
 // POST /api/v1/chat (validated payload parameters)
 router.post('/', validateChatMessage, chatController.sendChatMessage);
 
+// POST /api/v1/chat/tts (Text-to-Speech audio stream)
+router.post('/tts', chatController.textToSpeech);
+
 // Backward Compatibility Routes
 router.get('/history', chatController.getChatHistory);
 router.post('/send', validateChatMessage, chatController.sendChatMessage);

@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 export default function QueryResultCard({ queryId, queryTitle }) {
-  const { user, createSupportTicket, initQuickMenu, chatLanguage } = useNetflixSupport();
+  const { user, createSupportTicket, initQuickMenu, chatLanguage, escalateToHumanAgent } = useNetflixSupport();
   const [actionStatus, setActionStatus] = useState(null);
   const [speedTestActive, setSpeedTestActive] = useState(false);
   const [speedVal, setSpeedVal] = useState(null);
@@ -462,7 +462,7 @@ export default function QueryResultCard({ queryId, queryTitle }) {
               <span className="text-[10px] text-neutral-400">Set caller melodies</span>
             </button>
             <button
-              onClick={() => createSupportTicket('Human Executive Escalation', 'high')}
+              onClick={() => escalateToHumanAgent('Customer selected Live Human Agent from More Options')}
               className="p-2.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-left transition"
             >
               <span className="font-bold text-blue-300 block">👤 Live Human Agent</span>
