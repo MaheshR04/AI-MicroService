@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { AuthRepository } from '../interfaces.js';
@@ -8,8 +9,15 @@ class MongoAuthRepository extends AuthRepository {
   constructor() {
     super();
     this.store = new MongoBaseRepository('users');
-    this.store.collection.createIndex({ email: 1 }, { unique: true, background: true }).catch(() => {});
-    this.store.collection.createIndex({ userId: 1 }, { unique: true, background: true }).catch(() => {});
+    const ensureIndexes = () => {
+      this.store.collection.createIndex({ email: 1 }, { unique: true, background: true }).catch(() => {});
+      this.store.collection.createIndex({ userId: 1 }, { unique: true, background: true }).catch(() => {});
+    };
+    if (mongoose.connection.readyState === 1) {
+      ensureIndexes();
+    } else {
+      mongoose.connection.once('connected', ensureIndexes);
+    }
   }
 
   async register(userDetails = {}) {

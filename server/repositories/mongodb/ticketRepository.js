@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { TicketRepository } from '../interfaces.js';
 import MongoBaseRepository from './baseRepository.js';
 
@@ -8,6 +9,11 @@ class MongoTicketRepository extends TicketRepository {
   }
 
   async findAll(filter = {}) {
+    if (mongoose.connection.readyState !== 1) {
+      const error = new Error('Database temporarily unavailable');
+      error.statusCode = 503;
+      throw error;
+    }
     const query = {};
     if (filter.userId) {
       query.userId = filter.userId;
