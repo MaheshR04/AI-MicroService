@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { generateSmartJioReply } from '../services/jioAiEngine';
 
 const NetflixSupportContext = createContext(null);
@@ -63,6 +63,12 @@ export function NetflixSupportProvider({ children }) {
   const [sessionTicketId, setSessionTicketId] = useState(null);
   const [selectedAnalysis, setSelectedAnalysis] = useState(null);
   const [isAnalysisModalOpen, setIsAnalysisModalOpen] = useState(false);
+  const chatLanguageRef = useRef(chatLanguage);
+  const seenAgentKeysRef = useRef(new Set());
+
+  useEffect(() => {
+    chatLanguageRef.current = chatLanguage;
+  }, [chatLanguage]);
 
   const openAnalysisModal = (analysis) => {
     if (!analysis) return;
@@ -110,25 +116,52 @@ export function NetflixSupportProvider({ children }) {
         if (primary) {
           setSessionTicketId(primary.id);
           if (Array.isArray(primary.messages) && primary.messages.length > 0) {
+            const getAgentKey = (m) => `${primary.id}:${m.time || ''}:${m.text}`;
             setMessages((prev) => {
-              if (prev.length === 0) {
-                return primary.messages.map((m, idx) => ({
-                  id: `msg_db_${primary.id}_${idx}`,
-                  sender: m.sender === 'customer' ? 'user' : 'ai',
-                  isHumanAgent: m.sender === 'agent',
-                  agentName: m.sender === 'agent' ? (m.name || 'Support Agent') : undefined,
-                  type: m.sender === 'customer' ? 'text' : 'text_reply',
-                  text: m.text,
-                  intent: m.intent || (m.sender === 'agent' ? 'Human Support Reply' : undefined),
-                  ticketId: primary.id,
-                  time: m.time || ''
-                }));
+              const isSelectingLanguage =
+                !chatLanguageRef.current || prev.some((p) => p.type === 'language_prompt');
+
+              if (isSelectingLanguage) {
+                primary.messages.forEach((m) => {
+                  if (m.sender === 'agent') {
+                    seenAgentKeysRef.current.add(getAgentKey(m));
+                  }
+                });
+                return prev;
               }
 
-              // Live-sync any new Human Support Agent replies from MongoDB without duplicating local bubbles
+              if (prev.length === 0) {
+                return primary.messages.map((m, idx) => {
+                  if (m.sender === 'agent') {
+                    seenAgentKeysRef.current.add(getAgentKey(m));
+                  }
+                  return {
+                    id: `msg_db_${primary.id}_${idx}`,
+                    sender: m.sender === 'customer' ? 'user' : 'ai',
+                    isHumanAgent: m.sender === 'agent',
+                    agentName: m.sender === 'agent' ? (m.name || 'Support Agent') : undefined,
+                    type: m.sender === 'customer' ? 'text' : 'text_reply',
+                    text: m.text,
+                    intent: m.intent || (m.sender === 'agent' ? 'Human Support Reply' : undefined),
+                    ticketId: primary.id,
+                    time: m.time || ''
+                  };
+                });
+              }
+
+              // Live-sync only genuinely new Human Support Agent replies from MongoDB
               const existingTexts = new Set(prev.map((p) => `${p.isHumanAgent ? 'agent' : p.sender}:${p.text}`));
               const newAgentMsgs = primary.messages
-                .filter((m) => m.sender === 'agent' && !existingTexts.has(`agent:${m.text}`))
+                .filter((m) => {
+                  if (m.sender !== 'agent') return false;
+                  const key = getAgentKey(m);
+                  if (seenAgentKeysRef.current.has(key) || existingTexts.has(`agent:${m.text}`)) {
+                    seenAgentKeysRef.current.add(key);
+                    return false;
+                  }
+                  seenAgentKeysRef.current.add(key);
+                  return true;
+                })
                 .map((m, idx) => ({
                   id: `msg_agent_live_${Date.now()}_${idx}`,
                   sender: 'ai',
@@ -326,6 +359,14 @@ export function NetflixSupportProvider({ children }) {
    * Step 1: Prompt user to choose language
    */
   const initLanguagePrompt = () => {
+    const primary = tickets[0];
+    if (primary && Array.isArray(primary.messages)) {
+      primary.messages.forEach((m) => {
+        if (m.sender === 'agent') {
+          seenAgentKeysRef.current.add(`${primary.id}:${m.time || ''}:${m.text}`);
+        }
+      });
+    }
     setMessages([
       {
         id: 'msg_welcome_lang',

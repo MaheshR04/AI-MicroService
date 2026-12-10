@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import chatService from '../services/chat.service.js';
@@ -116,14 +117,39 @@ export const textToSpeech = asyncHandler(async (req, res) => {
   const cleanSpeechText = text
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
     .replace(/[*_`#>|•→]/g, ' ')
-    .replace(/₹\s*/g, 'rupees ')
+    .replace(/₹\s*/g, lang === 'kn' ? 'ರೂಪಾಯಿ ' : 'rupees ')
     .replace(/\n+/g, '. ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 2500);
 
-  // 1. Primary: ElevenLabs Multilingual v2 (clear, calm customer-care voice & tone)
-  if (elevenLabsKey) {
+  // 0. Kannada-specific Neural TTS (ElevenLabs v2 does not support Kannada script natively)
+  if (lang === 'kn') {
+    const tts = new MsEdgeTTS();
+    try {
+      await tts.setMetadata('kn-IN-SapnaNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      const { audioStream } = tts.toStream(cleanSpeechText);
+      const chunks = [];
+      for await (const chunk of audioStream) {
+        chunks.push(chunk);
+      }
+      const audioBuf = Buffer.concat(chunks);
+      if (audioBuf.length > 0) {
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Content-Length', audioBuf.length);
+        return res.status(200).send(audioBuf);
+      }
+    } catch (err) {
+      console.warn('[TTS] Kannada Neural TTS failed, falling back to Google TTS:', err.message);
+    } finally {
+      if (typeof tts.close === 'function') {
+        try { tts.close(); } catch {}
+      }
+    }
+  }
+
+  // 1. Primary for other languages: ElevenLabs Multilingual v2 (clear, calm customer-care voice & tone)
+  if (elevenLabsKey && lang !== 'kn') {
     try {
       const elUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elevenLabsVoiceId)}`;
       const elRes = await axios.post(

@@ -131,7 +131,7 @@ export default function SupportCallingModal() {
     const cleanText = String(text)
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
       .replace(/[*_`#>|•→]/g, ' ')
-      .replace(/₹\s*/g, 'rupees ')
+      .replace(/₹\s*/g, chatLanguage === 'kn' ? 'ರೂಪಾಯಿ ' : 'rupees ')
       .replace(/\n+/g, '. ')
       .replace(/\s+/g, ' ')
       .trim();
