@@ -1,6 +1,7 @@
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import wave
 
@@ -25,6 +26,8 @@ def _create_silence_wav(duration_sec: float = 1.0, sample_rate: int = 16000) -> 
 
 def _create_spoken_english_wav(text: str = "Hello, I need help with my internet recharge plan.") -> bytes:
     """Generate a local spoken English WAV using Windows SAPI (no external API)."""
+    if sys.platform != "win32":
+        pytest.skip("Windows SAPI speech synthesis unavailable on non-Windows environment.")
     fd, path = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:

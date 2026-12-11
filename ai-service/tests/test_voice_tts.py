@@ -1,8 +1,10 @@
 import base64
 import io
+import os
 import uuid
 import wave
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.voice.main import app
@@ -87,6 +89,9 @@ def test_tts_endpoint_wav_and_json_responses():
 
 
 def test_voice_chat_with_kokoro_tts_audio():
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not groq_key or groq_key == "test-key-placeholder":
+        pytest.skip("Live Groq API key not configured in CI test environment.")
     session_id = f"conv_voice_tts_{uuid.uuid4().hex[:10]}"
     wav_in = _create_spoken_english_wav("My JioFiber internet speed is very slow.")
 

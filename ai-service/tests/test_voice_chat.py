@@ -2,6 +2,7 @@ import asyncio
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import uuid
 import wave
@@ -24,6 +25,8 @@ def _create_silence_wav(duration_sec: float = 1.0, sample_rate: int = 16000) -> 
 
 
 def _create_spoken_english_wav(text: str) -> bytes:
+    if sys.platform != "win32":
+        pytest.skip("Windows SAPI speech synthesis unavailable on non-Windows environment.")
     fd, path = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:
@@ -53,6 +56,9 @@ def _create_spoken_english_wav(text: str) -> bytes:
 
 def test_voice_chat_end_to_end_and_multi_turn_context():
     """Verify Whisper STT -> existing Groq AIServiceManager -> multi-turn MongoDB context."""
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not groq_key or groq_key == "test-key-placeholder":
+        pytest.skip("Live Groq API key not configured in CI test environment.")
     session_id = f"conv_voice_e2e_{uuid.uuid4().hex[:10]}"
     wav_turn_1 = _create_spoken_english_wav(
         "Hello, my name is Mahesh and my JioFiber router is blinking red."
