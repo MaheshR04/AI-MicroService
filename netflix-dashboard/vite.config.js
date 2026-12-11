@@ -12,6 +12,11 @@ export default defineConfig({
     port: 5176,
     host: true,
     proxy: {
+      '/api/v1/voice': {
+        target: 'http://localhost:8001',
+        changeOrigin: true,
+        secure: false,
+      },
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,

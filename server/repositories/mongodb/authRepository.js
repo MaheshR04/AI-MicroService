@@ -10,8 +10,8 @@ class MongoAuthRepository extends AuthRepository {
     super();
     this.store = new MongoBaseRepository('users');
     const ensureIndexes = () => {
-      this.store.collection.createIndex({ email: 1 }, { unique: true, background: true }).catch(() => {});
-      this.store.collection.createIndex({ userId: 1 }, { unique: true, background: true }).catch(() => {});
+      this.store.collection.createIndex({ email: 1 }, { unique: true, background: true }).catch(() => { });
+      this.store.collection.createIndex({ userId: 1 }, { unique: true, background: true }).catch(() => { });
     };
     if (mongoose.connection.readyState === 1) {
       ensureIndexes();

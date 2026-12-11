@@ -27,9 +27,7 @@ const HELPLINE_CONFIGS = {
     color: 'text-emerald-400',
     category: 'Subscription & Complaints (198)',
     buildGreeting: (user) =>
-      `Hello ${user?.name || 'Customer'}, welcome to JioCare 198 Subscription and Complaints Desk. ` +
-      `Your active plan is ${user?.plan || 'Jio True 5G'}. ` +
-      `Please tell me your query regarding your subscription, Netflix OTT activation, SIM status, or any service complaint.`
+      `Hello ${user?.name || 'Customer'}, welcome to JioCare 198. How can I help with your subscription or complaint today?`
   },
   '1991': {
     number: '1991',
@@ -38,10 +36,7 @@ const HELPLINE_CONFIGS = {
     color: 'text-blue-400',
     category: 'Recharges & Balance (1991)',
     buildGreeting: (user) =>
-      `Welcome to Jio 1991 Balance and Recharge Assistant, ${user?.name || 'Customer'}. ` +
-      `According to your database record for mobile number ${user?.phone || ''}, your current plan is ${user?.plan || '₹349 Unlimited 5G Super Plan'}. ` +
-      `Your daily 4G data balance is ${user?.balance?.dailyRemaining || '1.68 GB out of 2.0 GB'}, with ${user?.balance?.validityDays || '23 days'} validity remaining and Unlimited True 5G active. ` +
-      `Would you like to hear recharge offers or ask anything about your plan?`
+      `Welcome to Jio 1991, ${user?.name || 'Customer'}. Your ${user?.plan || 'Jio 5G'} plan is active with ${user?.balance?.dailyRemaining || '1.68 GB'} data left today. How can I help?`
   },
   '1800-889-9999': {
     number: '1800-889-9999',
@@ -50,11 +45,65 @@ const HELPLINE_CONFIGS = {
     color: 'text-amber-300',
     category: 'JioFiber & AirFiber (1800-889-9999)',
     buildGreeting: (user) =>
-      `Welcome to JioFiber and AirFiber Broadband Support, ${user?.name || 'Customer'}. ` +
-      `Your registered Fiber ID is ${user?.fiberId || 'JIO-FBR-884210'}. ` +
-      `I can help you with router setup, optical fiber cut or red light issues, and home technician booking. How can I assist you today?`
+      `Welcome to JioFiber Support, ${user?.name || 'Customer'}. How can I help with your router or broadband connection today?`
   }
 };
+
+const KOKORO_SUPPORTED_LANGS = new Set(['en', 'en-us', 'en-gb', 'hi']);
+
+function encodeWav16kPcm16(chunks, inputSampleRate) {
+  const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
+  const merged = new Float32Array(totalLen);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+
+  let samples = merged;
+  const targetRate = 16000;
+  if (inputSampleRate !== targetRate && merged.length > 1) {
+    const ratio = inputSampleRate / targetRate;
+    const outLen = Math.max(1, Math.round(merged.length / ratio));
+    samples = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const idx = i * ratio;
+      const i0 = Math.floor(idx);
+      const i1 = Math.min(i0 + 1, merged.length - 1);
+      const frac = idx - i0;
+      samples[i] = merged[i0] * (1 - frac) + merged[i1] * frac;
+    }
+  }
+
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (pos, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+
+  let dataPos = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(dataPos, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    dataPos += 2;
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
 
 export default function SupportCallingModal() {
   const {
@@ -75,6 +124,9 @@ export default function SupportCallingModal() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [isListeningMic, setIsListeningMic] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [micError, setMicError] = useState('');
+  const [showCaptions, setShowCaptions] = useState(false);
   const [callInput, setCallInput] = useState('');
   const [callTranscript, setCallTranscript] = useState([]);
 
@@ -85,6 +137,8 @@ export default function SupportCallingModal() {
   const audioRef = useRef(null);
   const recognitionRef = useRef(null);
   const transcriptEndRef = useRef(null);
+  const recorderStateRef = useRef(null); // { stream, audioCtx, processor, source, chunks, sampleRate }
+  const activeHelplineRef = useRef(null);
 
   useEffect(() => {
     let interval = null;
@@ -115,13 +169,69 @@ export default function SupportCallingModal() {
   };
 
   const stopMic = () => {
+    if (recorderStateRef.current) {
+      const { stream, audioCtx, processor, source, maxTimer } = recorderStateRef.current;
+      if (maxTimer) clearTimeout(maxTimer);
+      try { processor?.disconnect(); } catch {}
+      try { source?.disconnect(); } catch {}
+      try { stream?.getTracks()?.forEach((t) => t.stop()); } catch {}
+      try { audioCtx?.close(); } catch {}
+      recorderStateRef.current = null;
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
       } catch {}
       recognitionRef.current = null;
     }
+    setMicLevel(0);
     setIsListeningMic(false);
+  };
+
+  const playAudioBlob = async (blob, { autoListenAfter = true } = {}) => {
+    if (!blob || blob.size === 0 || isMutedAudio) {
+      if (autoListenAfter && activeHelplineRef.current) {
+        startMicCapture();
+      }
+      return false;
+    }
+    stopVoicePlayback();
+    setIsAiSpeaking(true);
+    try {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        setIsAiSpeaking(false);
+        if (autoListenAfter && activeHelplineRef.current) {
+          startMicCapture();
+        }
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        setIsAiSpeaking(false);
+      };
+      await audio.play();
+      return true;
+    } catch (err) {
+      console.warn('Audio playback error:', err);
+      setIsAiSpeaking(false);
+      return false;
+    }
+  };
+
+  const playBase64Wav = async (base64Str) => {
+    if (!base64Str || isMutedAudio) return false;
+    try {
+      const bin = atob(base64Str);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return await playAudioBlob(new Blob([bytes], { type: 'audio/wav' }));
+    } catch (err) {
+      console.warn('Base64 WAV decode error:', err);
+      return false;
+    }
   };
 
   const speakCallText = async (text) => {
@@ -139,6 +249,27 @@ export default function SupportCallingModal() {
     if (!cleanText) return;
     setIsAiSpeaking(true);
 
+    const activeLang = (chatLanguage || 'en').toLowerCase();
+    if (KOKORO_SUPPORTED_LANGS.has(activeLang)) {
+      try {
+        const kokoroRes = await fetch('/api/v1/voice/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: cleanText,
+            language: activeLang,
+            format: 'wav'
+          })
+        });
+        if (kokoroRes.ok) {
+          const blob = await kokoroRes.blob();
+          if (await playAudioBlob(blob)) return;
+        }
+      } catch (err) {
+        console.warn('Kokoro TTS error, falling back:', err);
+      }
+    }
+
     try {
       const res = await fetch('/api/v1/chat/tts', {
         method: 'POST',
@@ -147,21 +278,7 @@ export default function SupportCallingModal() {
       });
       if (res.ok) {
         const blob = await res.blob();
-        if (blob.size > 0) {
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          audioRef.current = audio;
-          audio.onended = () => {
-            URL.revokeObjectURL(url);
-            setIsAiSpeaking(false);
-          };
-          audio.onerror = () => {
-            URL.revokeObjectURL(url);
-            setIsAiSpeaking(false);
-          };
-          await audio.play();
-          return;
-        }
+        if (await playAudioBlob(blob)) return;
       }
     } catch (err) {
       console.warn('Helpline TTS error:', err);
@@ -185,6 +302,8 @@ export default function SupportCallingModal() {
     const greeting = cfg.buildGreeting(user);
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+    activeHelplineRef.current = helplineKey;
+    setMicError('');
     setActiveHelpline(helplineKey);
     setCallTranscript([
       { sender: 'ai', name: `Jio ${cfg.number} AI Voice`, text: greeting, time: nowTime }
@@ -255,14 +374,182 @@ export default function SupportCallingModal() {
     await speakCallText(aiRes.reply);
   };
 
-  const toggleCallMic = () => {
+  const processRecordedVoiceBlob = async (wavBlob) => {
+    if (!wavBlob || wavBlob.size < 1000 || !activeHelpline) return;
+    const cfg = HELPLINE_CONFIGS[activeHelpline];
+    const activeLang = (chatLanguage || 'en').toLowerCase();
+    const useKokoroAudio = KOKORO_SUPPORTED_LANGS.has(activeLang);
+    const sessionId = `voice_${activeHelpline}_${user?.userId || 'guest'}`;
+
+    setIsAiThinking(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', wavBlob, 'voice_query.wav');
+      formData.append('session_id', sessionId);
+      formData.append('language', activeLang);
+      if (user?.userId) formData.append('user_id', user.userId);
+      formData.append('include_audio', useKokoroAudio ? 'true' : 'false');
+
+      const res = await fetch('/api/v1/voice/chat', {
+        method: 'POST',
+        body: formData
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.detail || 'Voice AI service failed to process audio.');
+      }
+
+      const data = json.data || {};
+      const sttStatus = data?.stt?.status;
+      if (sttStatus === 'silence' || sttStatus === 'unclear' || !data?.transcript?.trim()) {
+        const noticeTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setCallTranscript((prev) => [
+          ...prev,
+          {
+            sender: 'ai',
+            name: `Jio ${cfg.number} AI Voice`,
+            text: "I didn't catch that clearly. Please tap the mic and speak your query again.",
+            time: noticeTime
+          }
+        ]);
+        setIsAiThinking(false);
+        return;
+      }
+
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setCallTranscript((prev) => [
+        ...prev,
+        { sender: 'user', name: user?.name || 'You', text: data.transcript, time: nowTime },
+        { sender: 'ai', name: `Jio ${cfg.number} AI Voice`, text: data.reply, time: nowTime }
+      ]);
+      setIsAiThinking(false);
+
+      createSupportTicket(
+        `📞 ${cfg.number} Voice Query: ${data.transcript.slice(0, 50)}`,
+        'Medium',
+        data.transcript,
+        {
+          category: cfg.category,
+          channel: 'voice_call',
+          action: `AI Voice Replied (${cfg.number})`,
+          messages: [
+            { sender: 'customer', name: user?.name || 'Customer', text: data.transcript, time: nowTime },
+            { sender: 'system', name: `Jio ${cfg.number} AI Voice`, text: data.reply, time: nowTime }
+          ]
+        }
+      );
+
+      if (data?.audio?.base64 && useKokoroAudio) {
+        await playBase64Wav(data.audio.base64);
+      } else {
+        await speakCallText(data.reply);
+      }
+    } catch (err) {
+      console.error('Voice call pipeline error:', err);
+      const errTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setCallTranscript((prev) => [
+        ...prev,
+        {
+          sender: 'ai',
+          name: `Jio ${cfg.number} AI Voice`,
+          text: 'Sorry, I had trouble reaching the voice AI service. Please try speaking again or type your query.',
+          time: errTime
+        }
+      ]);
+      setIsAiThinking(false);
+    }
+  };
+
+  const flushAndSendRecording = async () => {
+    const state = recorderStateRef.current;
+    if (!state || state.flushed) return;
+    state.flushed = true;
+    const { chunks, sampleRate, hadSpeech } = state;
+    stopMic();
+    if (!hadSpeech && chunks.length < 4) return;
+    const wavBlob = encodeWav16kPcm16(chunks, sampleRate);
+    await processRecordedVoiceBlob(wavBlob);
+  };
+
+  const startMicCapture = async () => {
+    if (recorderStateRef.current || !activeHelplineRef.current) return;
+    setMicError('');
+    stopVoicePlayback();
+
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        const source = audioCtx.createMediaStreamSource(stream);
+        const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+        const chunks = [];
+
+        const state = {
+          stream,
+          audioCtx,
+          processor,
+          source,
+          chunks,
+          sampleRate: audioCtx.sampleRate,
+          hadSpeech: false,
+          silenceStartMs: null,
+          flushed: false,
+          maxTimer: null
+        };
+
+        state.maxTimer = setTimeout(() => {
+          flushAndSendRecording();
+        }, 12000);
+
+        processor.onaudioprocess = (e) => {
+          if (state.flushed) return;
+          const input = e.inputBuffer.getChannelData(0);
+          chunks.push(new Float32Array(input));
+
+          let sumSq = 0;
+          for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+          const rms = Math.sqrt(sumSq / input.length);
+          setMicLevel(Math.min(100, Math.round(rms * 500)));
+
+          const now = Date.now();
+          if (rms > 0.012) {
+            state.hadSpeech = true;
+            state.silenceStartMs = null;
+          } else if (state.hadSpeech) {
+            if (!state.silenceStartMs) {
+              state.silenceStartMs = now;
+            } else if (now - state.silenceStartMs > 700) {
+              flushAndSendRecording();
+            }
+          }
+        };
+
+        source.connect(processor);
+        processor.connect(audioCtx.destination);
+        recorderStateRef.current = state;
+        setIsListeningMic(true);
+        return;
+      } catch (err) {
+        const msg = err?.name === 'NotAllowedError'
+          ? 'Microphone permission blocked. Click the lock/mic icon in your browser address bar and allow Microphone.'
+          : err?.name === 'NotFoundError'
+            ? 'No microphone detected on this device.'
+            : `Microphone error: ${err?.message || 'Unable to access microphone.'}`;
+        setMicError(msg);
+        console.warn('Microphone capture failed:', err);
+      }
+    } else {
+      setMicError('Microphone capture requires HTTPS or localhost.');
+    }
+
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) return;
-    if (isListeningMic) {
-      stopMic();
-      return;
-    }
-    stopVoicePlayback();
     const recognition = new SpeechRecognition();
     recognition.lang = chatLanguage === 'hi' ? 'hi-IN' : chatLanguage === 'kn' ? 'kn-IN' : 'en-IN';
     recognition.interimResults = false;
@@ -280,11 +567,26 @@ export default function SupportCallingModal() {
     recognition.start();
   };
 
+  const toggleCallMic = async () => {
+    if (isListeningMic) {
+      if (recorderStateRef.current) {
+        await flushAndSendRecording();
+      } else {
+        stopMic();
+      }
+      return;
+    }
+    await startMicCapture();
+  };
+
   const handleEndHelplineCall = () => {
+    activeHelplineRef.current = null;
     stopVoicePlayback();
     stopMic();
     setActiveHelpline(null);
     setCallTranscript([]);
+    setMicError('');
+    setShowCaptions(false);
   };
 
   const formatCallTime = (totalSeconds) => {
@@ -359,34 +661,80 @@ export default function SupportCallingModal() {
               <span className="font-mono text-xs text-neutral-300">{formatCallTime(callSeconds)}</span>
             </div>
 
-            {/* Live AI Voice Transcript */}
-            <div className="flex-1 min-h-[200px] max-h-[300px] overflow-y-auto space-y-2.5 p-3 rounded-xl bg-black/50 border border-white/5 text-xs">
-              {callTranscript.map((item, i) => (
-                <div
-                  key={i}
-                  className={`p-2.5 rounded-xl ${
-                    item.sender === 'user'
-                      ? 'bg-blue-600/20 border border-blue-500/30 text-blue-100 ml-6'
-                      : 'bg-neutral-900 border border-white/10 text-neutral-200 mr-4'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] text-neutral-400 mb-1">
-                    <span className="font-bold text-white flex items-center gap-1">
-                      {item.sender === 'ai' && <Sparkles className="w-3 h-3 text-cyan-400" />}
-                      {item.name}
-                    </span>
-                    <span>{item.time}</span>
+            {/* Voice Call Center Stage (Real Phone Call UI; captions toggleable) */}
+            <div className="flex-1 min-h-[210px] flex flex-col items-center justify-center p-4 rounded-xl bg-black/50 border border-white/5 space-y-3">
+              <div
+                className={`w-20 h-20 rounded-full flex items-center justify-center transition-all ${
+                  isAiSpeaking
+                    ? 'bg-emerald-500/25 border-2 border-emerald-400 text-emerald-300 animate-pulse shadow-lg shadow-emerald-500/20'
+                    : isListeningMic
+                      ? 'bg-red-500/25 border-2 border-red-400 text-red-300 animate-pulse shadow-lg shadow-red-500/20'
+                      : isAiThinking
+                        ? 'bg-cyan-500/20 border-2 border-cyan-400 text-cyan-300 animate-pulse'
+                        : 'bg-neutral-900 border border-white/15 text-neutral-300'
+                }`}
+              >
+                {isListeningMic ? <Mic className="w-8 h-8" /> : <Bot className="w-8 h-8" />}
+              </div>
+
+              <div className="text-center space-y-1">
+                <p className="text-xs font-semibold text-white">
+                  {isAiSpeaking
+                    ? 'AI Assistant is speaking...'
+                    : isListeningMic
+                      ? 'Listening... Speak now (auto-sends when you pause)'
+                      : isAiThinking
+                        ? 'Understanding your voice & preparing reply...'
+                        : 'Tap Mic below to speak'}
+                </p>
+                {isListeningMic && (
+                  <div className="w-44 h-1.5 mx-auto bg-neutral-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-red-400 transition-all duration-75"
+                      style={{ width: `${Math.max(8, micLevel)}%` }}
+                    />
                   </div>
-                  <p className="leading-relaxed whitespace-pre-line">{item.text}</p>
-                </div>
-              ))}
-              {isAiThinking && (
-                <div className="text-[11px] text-cyan-400 flex items-center gap-2 px-2">
-                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-                  <span>AI Voice Assistant is preparing response...</span>
+                )}
+              </div>
+
+              {micError && (
+                <div className="w-full p-2.5 rounded-lg bg-red-950/60 border border-red-500/40 text-[11px] text-red-200 text-center">
+                  {micError}
                 </div>
               )}
-              <div ref={transcriptEndRef} />
+
+              <button
+                type="button"
+                onClick={() => setShowCaptions((v) => !v)}
+                className="text-[11px] text-neutral-400 hover:text-white underline transition"
+              >
+                {showCaptions ? 'Hide Captions' : 'Show Live Captions'}
+              </button>
+
+              {showCaptions && (
+                <div className="w-full max-h-[140px] overflow-y-auto space-y-2 p-2.5 rounded-lg bg-neutral-950/80 border border-white/10 text-xs">
+                  {callTranscript.map((item, i) => (
+                    <div
+                      key={i}
+                      className={`p-2 rounded-lg ${
+                        item.sender === 'user'
+                          ? 'bg-blue-600/20 border border-blue-500/30 text-blue-100 ml-6'
+                          : 'bg-neutral-900 border border-white/10 text-neutral-200 mr-4'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[10px] text-neutral-400 mb-0.5">
+                        <span className="font-bold text-white flex items-center gap-1">
+                          {item.sender === 'ai' && <Sparkles className="w-3 h-3 text-cyan-400" />}
+                          {item.name}
+                        </span>
+                        <span>{item.time}</span>
+                      </div>
+                      <p className="leading-relaxed whitespace-pre-line">{item.text}</p>
+                    </div>
+                  ))}
+                  <div ref={transcriptEndRef} />
+                </div>
+              )}
             </div>
 
             {/* Voice + Text Input inside Call */}

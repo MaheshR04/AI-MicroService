@@ -43,7 +43,9 @@ class AIServiceManager:
         message: str,
         conversation_id: str = None,
         temperature: float = None,
-        user_id: str = None
+        user_id: str = None,
+        max_tokens: int = None,
+        voice_mode: bool = False,
     ) -> dict:
         """
         Executes the 10-step Chat Flow with MongoDB persistence.
@@ -100,10 +102,17 @@ class AIServiceManager:
 
         # ── Step 6: Send to Groq ──────────────────────────────────────
         logger.info(f"[Chat Flow] Step 6 — Sending prompt to Groq ({settings.MODEL_NAME})")
+        effective_system_prompt = prompt_payload["system_prompt"]
+        if voice_mode:
+            effective_system_prompt += (
+                "\n\nVoice Call Mode: Respond directly in 1 to 3 concise, natural spoken sentences "
+                "without markdown bullets or long lists."
+            )
         result = await self.client.generate(
             prompt=prompt_payload["user_prompt"],
-            system_prompt=prompt_payload["system_prompt"],
-            temperature=temperature
+            system_prompt=effective_system_prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
         )
 
         # ── Step 7: Receive AI response ───────────────────────────────
